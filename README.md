@@ -1,0 +1,42 @@
+# Assessment Studio 2.0
+
+Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación y temas y un endpoint de salud. No incluye autenticación, base de datos ni operaciones sobre estudiantes.
+
+## Ejecutar F0
+
+Requisitos: Node.js **26.13.0 LTS** con npm **11.20.0**, Python **3.14.8** con uv **0.13.7** y Git. No se requiere Docker, `.env` ni credenciales.
+
+En dos terminales, desde la raíz:
+
+```sh
+# Web en http://127.0.0.1:5173/
+cd frontend && npm ci --ignore-scripts && npm run dev
+```
+
+```sh
+# API en http://127.0.0.1:8000/
+cd backend && uv sync --locked && uv run --locked uvicorn app.main:app --host 127.0.0.1
+```
+
+`curl -fsS http://127.0.0.1:8000/health` devuelve `{"status":"ok"}`. Es una comprobación de vida del proceso, no de disponibilidad de una base de datos.
+
+## Verificar
+
+| Componente | Comandos desde su directorio |
+|---|---|
+| [Frontend](frontend/README.md) | `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:smoke` (requiere instalar navegadores) |
+| [Backend](backend/README.md) | `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, `uv run --locked pytest` |
+| [CI](.github/workflows/ci.yml) | Repite los checks en Ubuntu 24.04; no despliega. |
+
+Versiones, licencias y generación de SBOM: [ADR de F0](docs/adr/0008-bootstrap-fase-0.md). Estado de la puerta y evidencia pendiente: [ROADMAP](ROADMAP.md).
+
+## Índice
+- 01–03: visión, alcance y requisitos con identificadores.
+- 04–06: arquitectura, entidades y API; `contracts/` contiene esquemas de ejemplo validables y contrato REST inicial.
+- 07–09: navegación, diseño daisyUI y autorización.
+- 10–13: motor de evaluación, integridad, IA y analítica.
+- 14–16: seguridad, pruebas y despliegue.
+- 17–18: historias de usuario y decisiones abiertas.
+- `references/`: trazabilidad de lo observado y fuentes oficiales. No incluye capturas con datos personales.
+
+Antes de empezar otra fase, leer [AGENTS.md](AGENTS.md), la documentación técnica y el prompt de esa fase. No usar datos reales en desarrollo. La documentación no autoriza datos de estudiantes ni supervisión con cámara en producción.

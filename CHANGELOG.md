@@ -1,0 +1,8 @@
+# Changelog
+## Sin publicar
+- F0: demostración React/TypeScript con navegación y temas daisyUI claro/oscuro; FastAPI con `GET /health`.
+- Lockfiles npm y uv, smoke de API y navegador, CI sin despliegue y ADR del alcance, versiones y decisiones pendientes.
+
+## 0.1.0 — 2026-11-26
+- Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
+- No hay código de producto, instalación probada ni pruebas ejecutadas de la futura aplicación.

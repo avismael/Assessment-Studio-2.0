@@ -1,0 +1,11 @@
+# Instrucciones permanentes para agentes de desarrollo
+- Greenfield: no reutilizar código, marca, credenciales ni recursos visuales de la plataforma MINED o Assessment Studio anterior. No afirmar afiliación oficial.
+- React + TypeScript + Vite + Tailwind 4 + daisyUI 5 como baseline; daisyUI es obligatorio. No sustituir por shadcn ni otra librería de componentes. Español es-SV, tema claro/oscuro, accesibilidad WCAG 2.2 AA como objetivo.
+- FastAPI, PostgreSQL, SQLAlchemy, Alembic; monolito modular. Separar lógica de dominio, persistencia, API y UI. Añadir Redis, workers y almacenamiento de objetos solo cuando la fase lo requiere.
+- Nunca usar NIE como secreto, entregar claves de respuestas al cliente ni confiar en notas, tiempos o permisos calculados por el navegador. Toda operación de servidor valida tenant y permiso. No incluir secretos en Git.
+- No introducir vigilancia oculta, identificación biométrica, inferencias de atención/emoción ni sanciones automáticas por cámara. Las señales son técnicas e inciertas. Cualquier piloto con menores requiere autorización institucional, información comprensible, alternativa equivalente y política aprobada.
+- Implementar con pruebas: happy path, validación, autorización cruzada entre tenants, reintentos y fallos. Usar datos sintéticos. No simular funcionalidad real: etiquetar demos y mocks.
+- Antes de modificar: leer los documentos pertinentes, identificar dependencias, enumerar cambios y criterios verificables. Resolver ambigüedades con ADR, no inventar reglas críticas.
+- Después: ejecutar lint/typecheck/tests pertinentes, informar resultados reales (incluidos fallos), migraciones y comandos reproducibles; actualizar README/CHANGELOG/ROADMAP. No marcar completado sin evidencia.
+- Git: trabajar y guardar los commits de cada fase en su propia rama. Hacer el merge local a `main` solo cuando la fase haya superado su puerta de aceptación. El merge no autoriza publicación remota.
+- Mantener compatibilidad de contratos; versionar cambios incompatibles. No realizar despliegues ni acciones externas sin autorización. No registrar contraseñas, tokens, identificadores personales o respuestas completas en logs de infraestructura.
