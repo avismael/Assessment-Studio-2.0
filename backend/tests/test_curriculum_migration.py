@@ -235,6 +235,20 @@ def test_curriculum_catalog_is_tenant_scoped_and_reversible() -> None:
                     "23505",
                     "uq_curriculum_units_tenant_version_code",
                 )
+                with pytest.raises(IntegrityError) as moved:
+                    with conn.begin_nested():
+                        conn.execute(
+                            text(
+                                "UPDATE curriculum_units SET tenant_id = :south "
+                                "WHERE id = :unit"
+                            ),
+                            {"south": ids["south"], "unit": ids["unit"]},
+                        )
+                assert moved.value.orig.sqlstate == "23503"
+                assert (
+                    moved.value.orig.diag.constraint_name
+                    == "fk_curriculum_units_version_in_tenant"
+                )
                 reject(
                     insert_unit,
                     {

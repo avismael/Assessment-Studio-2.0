@@ -642,3 +642,103 @@ def test_payload_validation_rejects_invalid_and_extra_fields(scenario):
             assert response.status_code == 422, (path, payload, response.text)
             assert response.json()["code"] == "invalid_request"
         assert _digest(engine) == before
+
+
+def test_admin_can_edit_catalog_rows_and_rejections_do_not_write(scenario):
+    app, ids, users, engine = scenario
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin_csrf = login(admin, users["admin"], ids["north"])
+        teacher_csrf = login(teacher, users["teacher"], ids["north"])
+        north = f"{API}/tenants/{ids['north']}"
+        subject = _subject(admin, ids["north"], admin_csrf)
+        version = _version(admin, ids["north"], admin_csrf, subject["id"])
+        unit = admin.post(
+            f"{north}/curriculum/{version['id']}/units",
+            json={"code": "U1", "name": "Numros", "position": 0},
+            headers=write_headers(admin_csrf),
+        ).json()
+        objective = admin.post(
+            f"{north}/curriculum/units/{unit['id']}/objectives",
+            json={"statement": "Mal escrito", "position": 0},
+            headers=write_headers(admin_csrf),
+        ).json()
+        indicator = admin.post(
+            f"{north}/curriculum/objectives/{objective['id']}/indicators",
+            json={"statement": "Mal escrito", "position": 0},
+            headers=write_headers(admin_csrf),
+        ).json()
+
+        edits = (
+            (f"{north}/curriculum/{version['id']}", {"label": "Malla 2026"}),
+            (f"{north}/curriculum/units/{unit['id']}", {"name": "Numeros"}),
+            (
+                f"{north}/curriculum/objectives/{objective['id']}",
+                {"statement": "Bien escrito"},
+            ),
+            (
+                f"{north}/curriculum/indicators/{indicator['id']}",
+                {"statement": "Bien escrito"},
+            ),
+        )
+        for path, body in edits:
+            response = admin.patch(path, json=body, headers=write_headers(admin_csrf))
+            assert response.status_code == 200, response.text
+
+        detail = admin.get(f"{north}/curriculum/{version['id']}").json()
+        assert detail["label"] == "Malla 2026"
+        assert detail["units"][0]["name"] == "Numeros"
+        assert detail["units"][0]["objectives"][0]["statement"] == "Bien escrito"
+        assert detail["units"][0]["objectives"][0]["indicators"][0]["statement"] == (
+            "Bien escrito"
+        )
+
+        second = admin.post(
+            f"{north}/curriculum/{version['id']}/units",
+            json={"code": "U2", "name": "Geometria", "position": 1},
+            headers=write_headers(admin_csrf),
+        )
+        assert second.status_code == 201
+        before = _digest(engine)
+        conflict = admin.patch(
+            f"{north}/curriculum/units/{unit['id']}",
+            json={"code": "U2"},
+            headers=write_headers(admin_csrf),
+        )
+        assert conflict.status_code == 409
+        assert conflict.json()["code"] == "unit_exists"
+        assert _digest(engine) == before
+
+        for path, body in (
+            (f"{north}/curriculum/{version['id']}", {}),
+            (f"{north}/curriculum/units/{unit['id']}", {}),
+            (f"{north}/curriculum/units/{unit['id']}", {"diagnosis": "x"}),
+            (f"{north}/curriculum/{version['id']}", {"label": ""}),
+        ):
+            rejected = admin.patch(path, json=body, headers=write_headers(admin_csrf))
+            assert rejected.status_code == 422
+            assert rejected.json()["code"] == "invalid_request"
+        assert _digest(engine) == before
+
+        no_csrf = admin.patch(
+            f"{north}/curriculum/{version['id']}",
+            json={"label": "Otra"},
+            headers={"Origin": ORIGIN},
+        )
+        assert no_csrf.status_code == 403
+        assert no_csrf.json()["code"] == "invalid_csrf"
+        denied = teacher.patch(
+            f"{north}/curriculum/{version['id']}",
+            json={"label": "Otra"},
+            headers=write_headers(teacher_csrf),
+        )
+        assert denied.status_code == 403
+        unknown = admin.patch(
+            f"{north}/curriculum/{uuid4()}",
+            json={"label": "Otra"},
+            headers=write_headers(admin_csrf),
+        )
+        assert unknown.status_code == 404
+        assert unknown.json()["code"] == "curriculum_version_not_found"
+        assert _digest(engine) == before

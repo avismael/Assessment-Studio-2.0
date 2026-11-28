@@ -133,14 +133,20 @@ registros de otra institución. No guarda datos personales ni de diagnóstico.
 | `POST /curriculum/{version_id}/units` | Administrador. `409 unit_exists` si el código se repite en la versión. |
 | `POST /curriculum/units/{unit_id}/objectives` | Administrador. |
 | `POST /curriculum/objectives/{objective_id}/indicators` | Administrador. |
+| `PATCH /curriculum/{version_id}` | Administrador; cambia `label`. |
+| `PATCH /curriculum/units/{unit_id}` | Administrador; cambia `code` o `name` (al menos uno). `409 unit_exists` si el código se repite. |
+| `PATCH /curriculum/objectives/{objective_id}` | Administrador; cambia `statement`. |
+| `PATCH /curriculum/indicators/{indicator_id}` | Administrador; cambia `statement`. |
 
 Los cuerpos admiten `label` (1–100), `version` (1–999), `code`
 (`^[A-Z0-9-]{1,32}$`), `name` (1–160), `statement` (1–500) y `position`
-(0–999); un campo extra devuelve `422`. Un padre de otra institución o
-inexistente devuelve el mismo `404` que un identificador desconocido. Las
-escrituras exigen `Origin` exacto y `X-CSRF-Token` de la sesión. F1 solo da de
-alta el catálogo: no hay edición ni borrado, y referenciar la versión desde un
-ítem de examen corresponde a F2.
+(0–999); un campo extra devuelve `422`. Los modelos de entrada son estrictos:
+no aceptan cadenas numéricas ni booleanos donde se espera un número. Un padre
+de otra institución o inexistente devuelve el mismo `404` que un identificador
+desconocido. Las escrituras exigen `Origin` exacto y `X-CSRF-Token` de la
+sesión. F1 permite alta y edición de etiquetas, códigos, nombres y enunciados,
+sin borrado ni publicación; referenciar la versión desde un ítem de examen
+corresponde a F2.
 
 Con PostgreSQL descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_curriculum_migration.py tests/test_curriculum_api.py`.

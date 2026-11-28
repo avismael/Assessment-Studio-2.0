@@ -4,11 +4,10 @@ from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import text
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
 
-from app.academics import domain, roster, store
+from app.academics import curriculum_store, domain, roster, store
 from app.auth.api import (
     StaffHTTPError,
     StaffRoute,
@@ -97,9 +96,9 @@ class ImportResult(BaseModel):
 
 
 class CurriculumVersionInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
 
-    subject_id: UUID
+    subject_id: Annotated[UUID, Field(strict=False)]
     label: Annotated[str, Field(min_length=1, max_length=100)]
     version: Annotated[int, Field(ge=1, le=999)]
 
@@ -113,7 +112,7 @@ class CurriculumVersionView(BaseModel):
 
 
 class CurriculumUnitInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
 
     code: Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[A-Z0-9-]+$")]
     name: Annotated[str, Field(min_length=1, max_length=160)]
@@ -128,7 +127,7 @@ class CurriculumUnitView(BaseModel):
 
 
 class CurriculumObjectiveInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
 
     statement: Annotated[str, Field(min_length=1, max_length=500)]
     position: Annotated[int, Field(ge=0, le=999)]
@@ -141,7 +140,7 @@ class CurriculumObjectiveView(BaseModel):
 
 
 class CurriculumIndicatorInput(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
 
     statement: Annotated[str, Field(min_length=1, max_length=500)]
     position: Annotated[int, Field(ge=0, le=999)]
@@ -460,152 +459,6 @@ def update_accommodation(
     return _enrollment_view(row)
 
 
-def _curriculum_versions(conn: Connection, tenant_id: UUID):
-    return conn.execute(
-        text("""
-            SELECT id, subject_id, label, version, created_at
-            FROM curriculum_versions
-            WHERE tenant_id = :tenant
-            ORDER BY label, version, id
-        """),
-        {"tenant": tenant_id},
-    )
-
-
-def _insert_curriculum_version(
-    conn: Connection,
-    tenant_id: UUID,
-    subject_id: UUID,
-    label: str,
-    version: int,
-):
-    return conn.execute(
-        text("""
-            INSERT INTO curriculum_versions
-                (id, tenant_id, subject_id, label, version)
-            VALUES
-                (gen_random_uuid(), :tenant, :subject, :label, :version)
-            RETURNING id, subject_id, label, version, created_at
-        """),
-        {
-            "tenant": tenant_id,
-            "subject": subject_id,
-            "label": label,
-            "version": version,
-        },
-    ).one()
-
-
-def _insert_curriculum_unit(
-    conn: Connection,
-    tenant_id: UUID,
-    version_id: UUID,
-    code: str,
-    name: str,
-    position: int,
-):
-    return conn.execute(
-        text("""
-            INSERT INTO curriculum_units
-                (id, tenant_id, version_id, code, name, position)
-            VALUES
-                (gen_random_uuid(), :tenant, :version, :code, :name, :position)
-            RETURNING id, code, name, position
-        """),
-        {
-            "tenant": tenant_id,
-            "version": version_id,
-            "code": code,
-            "name": name,
-            "position": position,
-        },
-    ).one()
-
-
-def _insert_curriculum_objective(
-    conn: Connection,
-    tenant_id: UUID,
-    unit_id: UUID,
-    statement: str,
-    position: int,
-):
-    return conn.execute(
-        text("""
-            INSERT INTO curriculum_objectives
-                (id, tenant_id, unit_id, statement, position)
-            VALUES
-                (gen_random_uuid(), :tenant, :unit, :statement, :position)
-            RETURNING id, statement, position
-        """),
-        {
-            "tenant": tenant_id,
-            "unit": unit_id,
-            "statement": statement,
-            "position": position,
-        },
-    ).one()
-
-
-def _insert_curriculum_indicator(
-    conn: Connection,
-    tenant_id: UUID,
-    objective_id: UUID,
-    statement: str,
-    position: int,
-):
-    return conn.execute(
-        text("""
-            INSERT INTO curriculum_indicators
-                (id, tenant_id, objective_id, statement, position)
-            VALUES
-                (gen_random_uuid(), :tenant, :objective, :statement, :position)
-            RETURNING id, statement, position
-        """),
-        {
-            "tenant": tenant_id,
-            "objective": objective_id,
-            "statement": statement,
-            "position": position,
-        },
-    ).one()
-
-
-def _version_in_tenant(conn: Connection, tenant_id: UUID, version_id: UUID) -> bool:
-    return bool(
-        conn.scalar(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM curriculum_versions "
-                "WHERE tenant_id = :tenant AND id = :version)"
-            ),
-            {"tenant": tenant_id, "version": version_id},
-        )
-    )
-
-
-def _unit_in_tenant(conn: Connection, tenant_id: UUID, unit_id: UUID) -> bool:
-    return bool(
-        conn.scalar(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM curriculum_units "
-                "WHERE tenant_id = :tenant AND id = :unit)"
-            ),
-            {"tenant": tenant_id, "unit": unit_id},
-        )
-    )
-
-
-def _objective_in_tenant(conn: Connection, tenant_id: UUID, objective_id: UUID) -> bool:
-    return bool(
-        conn.scalar(
-            text(
-                "SELECT EXISTS (SELECT 1 FROM curriculum_objectives "
-                "WHERE tenant_id = :tenant AND id = :objective)"
-            ),
-            {"tenant": tenant_id, "objective": objective_id},
-        )
-    )
-
-
 def _version_not_found() -> StaffHTTPError:
     return StaffHTTPError(
         404, "curriculum_version_not_found", "Curriculum version not found"
@@ -615,49 +468,12 @@ def _version_not_found() -> StaffHTTPError:
 def _curriculum_tree(
     conn: Connection, tenant_id: UUID, version_id: UUID
 ) -> CurriculumVersionDetailView:
-    version = conn.execute(
-        text("""
-            SELECT id, subject_id, label, version, created_at
-            FROM curriculum_versions
-            WHERE tenant_id = :tenant AND id = :version
-        """),
-        {"tenant": tenant_id, "version": version_id},
-    ).one_or_none()
+    version = curriculum_store.version(conn, tenant_id, version_id)
     if version is None:
         raise _version_not_found()
-    units = conn.execute(
-        text("""
-            SELECT id, code, name, position
-            FROM curriculum_units
-            WHERE tenant_id = :tenant AND version_id = :version
-            ORDER BY position, code, id
-        """),
-        {"tenant": tenant_id, "version": version_id},
-    ).all()
-    objectives = conn.execute(
-        text("""
-            SELECT o.id, o.unit_id, o.statement, o.position
-            FROM curriculum_objectives AS o
-            JOIN curriculum_units AS u
-              ON u.tenant_id = o.tenant_id AND u.id = o.unit_id
-            WHERE o.tenant_id = :tenant AND u.version_id = :version
-            ORDER BY o.position, o.id
-        """),
-        {"tenant": tenant_id, "version": version_id},
-    ).all()
-    indicators = conn.execute(
-        text("""
-            SELECT i.id, i.objective_id, i.statement, i.position
-            FROM curriculum_indicators AS i
-            JOIN curriculum_objectives AS o
-              ON o.tenant_id = i.tenant_id AND o.id = i.objective_id
-            JOIN curriculum_units AS u
-              ON u.tenant_id = o.tenant_id AND u.id = o.unit_id
-            WHERE i.tenant_id = :tenant AND u.version_id = :version
-            ORDER BY i.position, i.id
-        """),
-        {"tenant": tenant_id, "version": version_id},
-    ).all()
+    units = curriculum_store.units(conn, tenant_id, version_id)
+    objectives = curriculum_store.objectives(conn, tenant_id, version_id)
+    indicators = curriculum_store.indicators(conn, tenant_id, version_id)
     indicators_by_objective: dict[UUID, list[CurriculumIndicatorView]] = {}
     for row in indicators:
         indicators_by_objective.setdefault(row.objective_id, []).append(
@@ -724,7 +540,8 @@ def list_curriculum_versions(
     staff = scoped_staff(tenant_id, context[0])
     with auth_engine(request).connect() as conn:
         return [
-            _version_view(row) for row in _curriculum_versions(conn, staff.tenant_id)
+            _version_view(row)
+            for row in curriculum_store.versions(conn, staff.tenant_id)
         ]
 
 
@@ -740,7 +557,7 @@ def create_curriculum_version(
         with auth_engine(request).begin() as conn:
             if not store.subject_in_tenant(conn, staff.tenant_id, data.subject_id):
                 raise StaffHTTPError(404, "subject_not_found", "Subject not found")
-            row = _insert_curriculum_version(
+            row = curriculum_store.insert_version(
                 conn,
                 staff.tenant_id,
                 data.subject_id,
@@ -786,9 +603,11 @@ def create_curriculum_unit(
     staff = _curriculum_writer(request, context, tenant_id)
     try:
         with auth_engine(request).begin() as conn:
-            if not _version_in_tenant(conn, staff.tenant_id, version_id):
+            if not curriculum_store.version_in_tenant(
+                conn, staff.tenant_id, version_id
+            ):
                 raise _version_not_found()
-            row = _insert_curriculum_unit(
+            row = curriculum_store.insert_unit(
                 conn,
                 staff.tenant_id,
                 version_id,
@@ -821,9 +640,9 @@ def create_curriculum_objective(
     staff = _curriculum_writer(request, context, tenant_id)
     try:
         with auth_engine(request).begin() as conn:
-            if not _unit_in_tenant(conn, staff.tenant_id, unit_id):
+            if not curriculum_store.unit_in_tenant(conn, staff.tenant_id, unit_id):
                 raise StaffHTTPError(404, "unit_not_found", "Unit not found")
-            row = _insert_curriculum_objective(
+            row = curriculum_store.insert_objective(
                 conn,
                 staff.tenant_id,
                 unit_id,
@@ -850,9 +669,11 @@ def create_curriculum_indicator(
     staff = _curriculum_writer(request, context, tenant_id)
     try:
         with auth_engine(request).begin() as conn:
-            if not _objective_in_tenant(conn, staff.tenant_id, objective_id):
+            if not curriculum_store.objective_in_tenant(
+                conn, staff.tenant_id, objective_id
+            ):
                 raise StaffHTTPError(404, "objective_not_found", "Objective not found")
-            row = _insert_curriculum_indicator(
+            row = curriculum_store.insert_indicator(
                 conn,
                 staff.tenant_id,
                 objective_id,
@@ -865,6 +686,118 @@ def create_curriculum_indicator(
                 404, "objective_not_found", "Objective not found"
             ) from None
         raise
+    return CurriculumIndicatorView(
+        id=row.id, statement=row.statement, position=row.position
+    )
+
+
+class CurriculumVersionPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+
+    label: Annotated[str, Field(min_length=1, max_length=100)]
+
+
+class CurriculumUnitPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+
+    code: (
+        Annotated[str, Field(min_length=1, max_length=32, pattern=r"^[A-Z0-9-]+$")]
+        | None
+    ) = None
+    name: Annotated[str, Field(min_length=1, max_length=160)] | None = None
+
+
+class CurriculumStatementPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, strict=True)
+
+    statement: Annotated[str, Field(min_length=1, max_length=500)]
+
+
+@router.patch("/curriculum/{version_id}")
+def edit_curriculum_version(
+    tenant_id: UUID,
+    version_id: UUID,
+    data: CurriculumVersionPatch,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> CurriculumVersionView:
+    staff = _curriculum_writer(request, context, tenant_id)
+    with auth_engine(request).begin() as conn:
+        row = curriculum_store.update_version_label(
+            conn, staff.tenant_id, version_id, data.label
+        )
+    if row is None:
+        raise _version_not_found()
+    return _version_view(row)
+
+
+@router.patch("/curriculum/units/{unit_id}")
+def edit_curriculum_unit(
+    tenant_id: UUID,
+    unit_id: UUID,
+    data: CurriculumUnitPatch,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> CurriculumUnitView:
+    if data.code is None and data.name is None:
+        raise StaffHTTPError(422, "invalid_request", "Invalid request")
+    staff = _curriculum_writer(request, context, tenant_id)
+    try:
+        with auth_engine(request).begin() as conn:
+            row = curriculum_store.update_unit(
+                conn, staff.tenant_id, unit_id, data.code, data.name
+            )
+    except IntegrityError as error:
+        sqlstate = getattr(error.orig, "sqlstate", None)
+        if sqlstate == "23505":
+            raise StaffHTTPError(
+                409, "unit_exists", "Unit code already exists"
+            ) from None
+        if sqlstate == "23503":
+            raise StaffHTTPError(404, "unit_not_found", "Unit not found") from None
+        raise
+    if row is None:
+        raise StaffHTTPError(404, "unit_not_found", "Unit not found")
+    return CurriculumUnitView(
+        id=row.id, code=row.code, name=row.name, position=row.position
+    )
+
+
+@router.patch("/curriculum/objectives/{objective_id}")
+def edit_curriculum_objective(
+    tenant_id: UUID,
+    objective_id: UUID,
+    data: CurriculumStatementPatch,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> CurriculumObjectiveView:
+    staff = _curriculum_writer(request, context, tenant_id)
+    with auth_engine(request).begin() as conn:
+        row = curriculum_store.update_objective(
+            conn, staff.tenant_id, objective_id, data.statement
+        )
+    if row is None:
+        raise StaffHTTPError(404, "objective_not_found", "Objective not found")
+    return CurriculumObjectiveView(
+        id=row.id, statement=row.statement, position=row.position
+    )
+
+
+@router.patch("/curriculum/indicators/{indicator_id}")
+def edit_curriculum_indicator(
+    tenant_id: UUID,
+    indicator_id: UUID,
+    data: CurriculumStatementPatch,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> CurriculumIndicatorView:
+    staff = _curriculum_writer(request, context, tenant_id)
+    with auth_engine(request).begin() as conn:
+        row = curriculum_store.update_indicator(
+            conn, staff.tenant_id, indicator_id, data.statement
+        )
+    if row is None:
+        raise StaffHTTPError(404, "indicator_not_found", "Indicator not found")
     return CurriculumIndicatorView(
         id=row.id, statement=row.statement, position=row.position
     )
