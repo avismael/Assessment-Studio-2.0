@@ -6,6 +6,7 @@ import type { Session } from "../api";
 import { errorParts } from "../demo";
 import { AcceptInvitation } from "./AcceptInvitation";
 import { Dashboard } from "./Dashboard";
+import { TeacherWorkspace } from "../f2/teacher/TeacherWorkspace";
 import { LoginScreen } from "./LoginScreen";
 
 export function F1App() {
@@ -56,6 +57,10 @@ export function F1App() {
 
   if (!session) {
     return <LoginScreen notice={notice} onAuthenticated={handleAuthenticated} />;
+  }
+
+  if (pathname.startsWith("/app/f2")) {
+    return <TeacherWorkspace session={session} />;
   }
 
   return (
