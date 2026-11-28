@@ -151,6 +151,51 @@ corresponde a F2.
 Con PostgreSQL descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_curriculum_migration.py tests/test_curriculum_api.py`.
 
+## Instituciones e invitaciones · T6
+
+F1 crea instituciones y suma personal sin panel de plataforma ni envío de correo:
+un operador ejecuta un CLI y un administrador institucional emite un token de un
+solo uso.
+
+### Alta de institución
+
+Después de `alembic upgrade head`, desde `backend/`:
+
+```sh
+CREATE_TENANT=1 DATABASE_URL='postgresql+psycopg://…' \
+  uv run --locked python scripts/create_tenant.py \
+  --slug acme --name "Academia Norte" --admin-email admin@example.test
+```
+
+El script exige `CREATE_TENANT=1`, rechaza `APP_ENV=production`, valida
+`^[a-z0-9-]{2,63}$` y un correo básico. En una sola transacción crea la
+institución, el primer usuario y su membresía `admin`. Imprime el ID de
+institución, el ID de usuario y una contraseña aleatoria **una vez**; no la
+guarda. Un slug o correo existente falla sin dejar filas parciales.
+
+### Invitaciones
+
+| Ruta bajo `/api/v1` | Contrato |
+|---|---|
+| `GET /tenants/{tenant_id}/invitations` | Solo administrador; lista `id`, `email`, `role`, `created_at`, `expires_at` y `accepted_at`. Otra institución devuelve `404`. |
+| `POST /tenants/{tenant_id}/invitations` | Solo administrador; cuerpo `{email, role}`. Devuelve el token una vez. Exige `Origin` exacto y `X-CSRF-Token`. |
+| `POST /auth/invitations/accept` | Público; cuerpo `{token, password}`. Crea o reutiliza el usuario, agrega solo la membresía invitada y devuelve `{tenant_id,email,roles}` sin sesión. |
+
+Los roles invitables son `director`, `teacher`, `supervisor`, `committee` y
+`curator`; `admin` no se invita por API. El correo se normaliza a minúsculas y
+el token de 43 caracteres solo se guarda como digest SHA-256, con vencimiento a
+siete días. La aceptación exige contraseña de 12 a 1024 caracteres, comparte el
+límite de intentos por origen con el login y responde `401 invalid_invitation`
+para token ausente, vencido, usado o usuario deshabilitado, sin revelar si el
+correo existe. Un miembro activo con ese rol devuelve `409 membership_exists` y
+una invitación pendiente duplicada `409 invitation_exists`. Aceptar no emite
+sesión: el usuario inicia sesión después. Correo automático, borrado y
+reemisión de invitaciones quedan fuera de F1.
+
+Tokens, contraseñas y digests no se registran. Con PostgreSQL descartable y
+`TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_invitations_migration.py tests/test_invitations_api.py tests/test_create_tenant.py`.
+
 ## Probar F1 con datos sintéticos
 
 Usá una base descartable, nunca una con datos reales. Después de
