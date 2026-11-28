@@ -2,6 +2,8 @@
 
 Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación y temas y un endpoint de salud. No incluye autenticación, base de datos ni operaciones sobre estudiantes.
 
+La F1 está en desarrollo. La [migración inicial](backend/README.md#migración-inicial--f1-en-desarrollo) no habilita aún los flujos de autenticación o gestión académica.
+
 ## Ejecutar F0
 
 Requisitos: Node.js **26.13.0 LTS** con npm **11.20.0**, Python **3.14.8** con uv **0.13.7** y Git. No se requiere Docker, `.env` ni credenciales.

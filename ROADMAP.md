@@ -2,7 +2,7 @@
 | Fase | Entregable | Puerta de salida | Estado |
 |---|---|---|---|
 | F0 | ADR, stack fijo, repositorio, CI, diseño base | decisiones críticas revisadas; build, lint, humo de salud, navegación y tema | Completada |
-| F1 | Autenticación, RBAC, instituciones, grupos, currículo mínimo | aislamiento entre dos tenants probado; alta/importación | Pendiente |
+| F1 | Autenticación, RBAC, instituciones, grupos, currículo mínimo | aislamiento entre dos tenants probado; alta/importación | En desarrollo |
 | F2 | Autoría, publicación versionada, portal, entrega y nota | recorrido completo sin IA ni cámara; recuperación de red | Pendiente |
 | F3 | Panel en vivo, incidencias técnicas, mensajes y reactivación | reconexión y autorización; supervisión opcional evaluada | Pendiente |
 | F4 | Generación y revisión IA, biblioteca curada | JSON validado; aprobación humana; presupuesto y fallback | Pendiente |
