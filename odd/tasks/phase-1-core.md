@@ -15,7 +15,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
 - [ ] T3 · S3–S4 · inline: group/subject migration and API verified; roster CSV preview/confirm implemented; membership administration, independent verification of the roster slice and native review of new commits still pending. Risk: items 1 and 2 (persisted data and isolation).
-- [ ] T4 · S5–S6 · inline: accommodations implemented and tested (34 backend tests); versioned curriculum, independent verification of accommodations and native review pending. Risk: items 1 and 2 (persisted data and access).
+- [ ] T4 · S5–S6 · inline: accommodations verified and hardened; versioned curriculum implemented with 42 backend tests; independent verification of curriculum and native review pending. Risk: items 1 and 2 (persisted data and access).
 - [ ] T5 · S7 · inline: Compose and CI, synthetic demo and manual checks before integration. Risk: item 5 (environment and CI).
 
 ## Log
@@ -66,3 +66,6 @@ Independent verification found one blocker: confirm echoed corrected names while
 
 ### L14 — T4 accommodations
 Added `0005_accommodations`, a JSONB `accommodation` column on enrollments defaulting to `{}` with an object-type check. Added enrollment listing and accommodation updates for `extra_time_percent` (0–100) and `read_aloud`; extra fields such as diagnosis are rejected. Admin and the owning teacher can edit; admin and director can read. The migration and API tests cover defaults, persistence, invalid payloads, CSRF, ownership, cross-tenant paths, and downgrade preservation. F1 stores the configuration; applying it to a real attempt is F2. The versioned curriculum, an independent verification of this slice, and native review of the new commits remain pending.
+
+### L16 — T4b versioned curriculum
+Added `0006_curriculum` with tenant-scoped versions, units, objectives and indicators, composite parent FKs, unique version per subject and unit code per version, and position/range checks. Added admin-only creation and any-staff read routes for the nested catalog; all writes require Origin and CSRF, and cross-tenant or foreign parent IDs return indistinguishable 404s. The delegated worker observed RED before the revision and API, then 42 tests passed on disposable PostgreSQL with Ruff clean. S6 is delivered as create/read with immutable rows; editing/deleting existing catalog rows and item-to-version references remain outside this F1 slice. Curriculum SQL currently lives in `api.py` because the delegated surface excluded the store; that modularity follow-up, independent verification and native review remain pending.

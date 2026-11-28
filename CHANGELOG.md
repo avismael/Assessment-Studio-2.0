@@ -10,7 +10,8 @@
 - F1: base de materias y grupos con restricciones de pertenencia institucional verificadas en PostgreSQL.
 - F1: API de materias y grupos con CSRF, alcance por rol y aislamiento entre instituciones. Pruebas de límites de tenant, CSRF y roles agregadas.
 - F1: nómina CSV con vista previa sin escritura, confirmación atómica e idempotente, NIE como texto y aislamiento por institución.
-- F1: adecuaciones por inscripción (tiempo extra y lectura) sin campos de diagnóstico. Invitaciones, currículo y demo siguen pendientes.
+- F1: adecuaciones por inscripción (tiempo extra y lectura) sin campos de diagnóstico.
+- F1: catálogo curricular versionado por institución con unidades, objetivos e indicadores. Invitaciones y demo siguen pendientes.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.

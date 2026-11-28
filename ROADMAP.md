@@ -18,4 +18,4 @@ MVP operativo: F0–F2, panel técnico básico de F3 y exportación mínima. Las
 
 **T3 en desarrollo:** PostgreSQL valida materias, grupos, estudiantes e inscripciones dentro de la misma institución. La API cubre materias, grupos y nómina CSV con vista previa, confirmación atómica e idempotencia. La nómina fue verificada de forma independiente. Faltan invitaciones y la demo web. La revisión nativa de la migración inicial quedó abierta por transporte del runtime.
 
-**T4 en desarrollo:** las inscripciones ya guardan tiempo extra y lectura sin diagnóstico. Faltan el catálogo curricular versionado, su verificación independiente y la demo. Las adecuaciones se aplicarán a intentos reales en F2.
+**T4 en desarrollo:** las inscripciones guardan tiempo extra y lectura sin diagnóstico, y existe un catálogo curricular versionado por institución con unidades, objetivos e indicadores. Falta la verificación independiente del currículo, la demo y las invitaciones. Las adecuaciones se aplicarán a intentos reales en F2.
