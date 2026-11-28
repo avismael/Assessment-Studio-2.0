@@ -13,8 +13,8 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 
 ## Tasks
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
-- [ ] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. Risk: item 2 (security).
-- [ ] T3 · S3–S4 · inline: institutional and group flows, then transactional roster import. Risk: items 1 and 2 (persisted data and isolation).
+- [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
+- [ ] T3 · S3–S4 · inline: first verify PostgreSQL group and subject constraints; then implement institution and group flows and transactional roster import. Risk: items 1 and 2 (persisted data and isolation).
 - [ ] T4 · S5–S6 · inline: validated accommodations and versioned curriculum. Risk: items 1 and 2 (persisted data and access).
 - [ ] T5 · S7 · inline: Compose and CI, synthetic demo and manual checks before integration. Risk: item 5 (environment and CI).
 
@@ -41,3 +41,8 @@ T2 will first pin the API behavior on a disposable PostgreSQL instance: generic 
 
 ### L7 — T2 implementation and verification
 The baseline returned 404 for the staff session endpoint and the new integration fixtures had no auth module. The implemented API passed Ruff lint/format, the locked dependency check, and all 16 tests against disposable PostgreSQL 17 after importing the independent regression probes. One TestClient deprecation warning remains. Independent verification passed S2 and the T2 part of S3; T3 invitations are not implemented. The differential health probe matched baseline `9038584` and the proposed business contract is unchanged. The security-sensitive implementation, migration, lock, tests and docs travel together in one local work unit. T2 native review is pending; there is no merge, push, or runnable F1 web demo yet.
+
+### L8 — T2 correction and closure
+“ok trabaja el T2 y cunado se finalice procedes con ello”
+
+The authorized published Gentle AI upgrade and Codex sync restored the exact T2 review binding without a review mode change. Three corroborated findings identified one startup regression. The two original focused cases failed at startup before the fix; independent verification confirmed the baseline health contract and fail-closed staff configuration. The test probes were expanded to an invalid port and allowed driver; Ruff and all 20 tests on disposable PostgreSQL passed (existing TestClient deprecation warning). Correction commit `9900a8f` touched only startup, its tests and backend documentation. Native targeted validation approved the corrected commit; exact acknowledgement confirmed authority consumed. Nonblocking observations about per-network quotas, window-reset coverage and connection use during password verification do not reopen T2. F1 remains open, with no merge or push.
