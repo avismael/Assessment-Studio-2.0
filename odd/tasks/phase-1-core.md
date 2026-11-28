@@ -15,7 +15,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
 - [ ] T3 · S3–S4 · inline: group/subject migration and API verified; roster CSV preview/confirm implemented; membership administration, independent verification of the roster slice and native review of new commits still pending. Risk: items 1 and 2 (persisted data and isolation).
-- [ ] T4 · S5–S6 · inline: accommodations verified and hardened; versioned curriculum implemented with 42 backend tests; independent verification of curriculum and native review pending. Risk: items 1 and 2 (persisted data and access).
+- [ ] T4 · S5–S6 · inline: accommodations verified and hardened; versioned, editable curriculum implemented with 43 backend tests; independent recheck of curriculum edits and native review pending. Risk: items 1 and 2 (persisted data and access).
 - [ ] T5 · S7 · inline: Compose and CI, synthetic demo and manual checks before integration. Risk: item 5 (environment and CI).
 
 ## Log
