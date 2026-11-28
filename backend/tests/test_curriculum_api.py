@@ -742,3 +742,20 @@ def test_admin_can_edit_catalog_rows_and_rejections_do_not_write(scenario):
         assert unknown.status_code == 404
         assert unknown.json()["code"] == "curriculum_version_not_found"
         assert _digest(engine) == before
+
+
+def test_version_list_never_includes_another_tenant(scenario):
+    app, ids, users, _ = scenario
+    with ExitStack() as stack:
+        north_client = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        south_client = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        north_csrf = login(north_client, users["admin"], ids["north"])
+        subject = _subject(north_client, ids["north"], north_csrf, "MATH")
+        north_version = _version(north_client, ids["north"], north_csrf, subject["id"])
+        south_csrf = login(south_client, users["south_admin"], ids["south"])
+        south_subject = _subject(south_client, ids["south"], south_csrf, "MATH")
+        _version(south_client, ids["south"], south_csrf, south_subject["id"])
+
+        listed = north_client.get(f"{API}/tenants/{ids['north']}/curriculum")
+        assert listed.status_code == 200
+        assert [row["id"] for row in listed.json()] == [north_version["id"]]
