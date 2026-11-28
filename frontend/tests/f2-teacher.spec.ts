@@ -650,7 +650,9 @@ test("manual pending then confirmed revision keeps the previous revision", async
   });
   await expect(page.getByText(/Revisión confirmada con 2.50 puntos/)).toBeVisible();
   await expect(page.getByText("Revisión anterior (solo lectura)")).toBeVisible();
-  await expect(page.getByText("pending · manual · sin puntos")).toBeVisible();
+  await expect(
+    page.getByRole("listitem").filter({ hasText: "pending · manual · sin puntos" }),
+  ).toBeVisible();
 });
 
 test("audit shows an explanatory state and no request for teachers", async ({ page }) => {

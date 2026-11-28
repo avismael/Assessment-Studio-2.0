@@ -52,3 +52,18 @@ test("demo pages pass the automated WCAG 2.2 AA smoke in both themes", async ({ 
     }
   }
 });
+
+test("the F2 student portal passes the WCAG 2.2 AA smoke in both themes", async ({ page }) => {
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await page.goto("/app/estudiante");
+    await expect(
+      page.getByRole("heading", { name: "Ingresar a la evaluación" }),
+    ).toBeVisible();
+    await expect(page.getByLabel("PIN de acceso")).toBeVisible();
+    const { violations } = await new AxeBuilder({ page })
+      .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(violations.map(({ id, nodes }) => ({ id, targets: nodes.map((node) => node.target) }))).toEqual([]);
+  }
+});
