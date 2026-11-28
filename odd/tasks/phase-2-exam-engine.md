@@ -19,7 +19,7 @@ Runners: pytest/Ruff on PostgreSQL; TypeScript/Oxlint/Vite/Playwright for the UI
 - [x] T3 · S5 · student access PIN/attempt session, server deadline, autosave, offline queue contract, idempotent submit and receipt; commit `402c465`; independent verification passed, ADR-011 PIN amended to 12-character 72-bit PIN with rotation/rate limits. Risk: items 1, 2 and 4 (attempts, credentials, concurrency).
 - [x] T4 · S6–S7 · objective grading per type, pending/absent/zero, grade revisions, append-only audit, basic live status; commit `2b5ab39`; independent verification passed (26 probes, no blockers). Risk: items 1, 2 and 6 (official grades and audit).
 - [x] T5 · S9 · author/player/review UI, IndexedDB recovery, accessibility and E2E; commit `716a4ba` plus accessibility fix `f599e0c`; 64 Playwright tests green in Chromium and Firefox. Risk: item 3 (contracts and UX).
-- [x] T6 · S1 · CI, synthetic demo, independent verification, hosted CI and local merge. Demo seed `5973677`; live end-to-end verified in a real browser. Risk: item 5 (delivery).
+- [x] T6 · S1 · CI, synthetic demo, independent verification, hosted CI and local merge. Demo seed `5973677`; live end-to-end verified in a real browser; local merge `d3ff406`; hosted CI pending push authorization. Risk: item 5 (delivery).
 
 ## Log
 ### L1 — User request
