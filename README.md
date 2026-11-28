@@ -1,8 +1,8 @@
 # Assessment Studio 2.0
 
-Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación y temas y un endpoint de salud. No incluye autenticación, base de datos ni operaciones sobre estudiantes.
+Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación, temas y salud. La vista previa F1 añade sesiones de personal, instituciones aisladas, grupos, nómina CSV, adecuaciones y un catálogo curricular versionado, siempre con datos sintéticos.
 
-La F1 está en desarrollo. El [backend de personal](backend/README.md#sesiones-de-personal--f1-en-desarrollo) ofrece login, cierre de sesión y consulta de roles por institución. La demo web y los flujos académicos siguen pendientes.
+F1 sigue en desarrollo: faltan invitaciones/membresías, Compose y cerrar su puerta de aceptación. La demo no es producción y no autoriza datos reales.
 
 ## Ejecutar F0
 
@@ -21,6 +21,12 @@ cd backend && uv sync --locked && uv run --locked uvicorn app.main:app --host 12
 ```
 
 `curl -fsS http://127.0.0.1:8000/health` devuelve `{"status":"ok"}`. Es una comprobación de vida del proceso, no de disponibilidad de una base de datos.
+
+## Probar la vista previa F1
+
+Seguí la [ruta rápida de la demo](frontend/README.md#ruta-rápida-demo-f1-con-una-base-descartable): PostgreSQL 17 descartable, `alembic upgrade head`, `scripts/seed_demo.py`, API con `AUTH_ORIGIN=http://localhost:5173` y Vite. Abrí **http://localhost:5173/app** y usá la contraseña aleatoria que imprime el seed. La [vista de API](backend/README.md#probar-f1-con-datos-sintéticos) sigue disponible en `/docs`.
+
+No uses datos reales. La vista previa no despliega ni publica nada.
 
 ## Verificar
 

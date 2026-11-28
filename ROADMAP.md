@@ -20,4 +20,4 @@ MVP operativo: F0–F2, panel técnico básico de F3 y exportación mínima. Las
 
 **T4 en desarrollo:** las inscripciones guardan tiempo extra y lectura sin diagnóstico, y existe un catálogo curricular versionado y editable por institución con unidades, objetivos e indicadores. La verificación independiente del currículo aprobó la edición y la separación de capas. Faltan la demo web y las invitaciones. Las adecuaciones se aplicarán a intentos reales en F2.
 
-**Avance de T5:** hay un seed sintético para F1 y la CI ejecuta las pruebas de integración contra PostgreSQL 17. La demo web y Compose siguen pendientes; no se publicó nada.
+**Avance de T5:** hay un seed sintético para F1, la CI ejecuta las pruebas de integración contra PostgreSQL 17 y la demo web `/app` está verificada contra la API real. Faltan Compose, la ejecución hospedada de CI y las invitaciones/membresías. No se publicó nada.

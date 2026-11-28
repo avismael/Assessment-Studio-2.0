@@ -12,7 +12,8 @@
 - F1: nómina CSV con vista previa sin escritura, confirmación atómica e idempotente, NIE como texto y aislamiento por institución.
 - F1: adecuaciones por inscripción (tiempo extra y lectura) sin campos de diagnóstico.
 - F1: catálogo curricular versionado y editable por institución con unidades, objetivos e indicadores.
-- F1: datos sintéticos para la demo y CI con PostgreSQL 17 para las pruebas de integración. Invitaciones y demo web siguen pendientes.
+- F1: datos sintéticos para la demo y CI con PostgreSQL 17 para las pruebas de integración.
+- F1: demo web `/app` con login, grupos, nómina, adecuaciones y currículo; verificada contra la API real y con pruebas Playwright. Invitaciones/membresías y Compose siguen pendientes.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
