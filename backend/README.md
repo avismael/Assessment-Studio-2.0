@@ -476,3 +476,38 @@ No crea datos reales ni se ejecuta sin `SEED_DEMO=1`.
 Con `uv run --locked uvicorn app.main:app --host 127.0.0.1` podés abrir
 `http://127.0.0.1:8000/docs`, iniciar sesión con el ID de institución y probar
 las rutas. La interfaz web de F1 todavía no existe; esta es una vista de API.
+
+## Probar F2 con el seed sintético
+
+El mismo seed agrega un examen publicado, una asignación abierta y un intento
+entregado, para recorrer autoría, entrega y calificación sin datos reales.
+Después de `alembic upgrade head`, desde `backend/`:
+
+```sh
+SEED_DEMO=1 DATABASE_URL='postgresql+psycopg://…' \
+  uv run --locked python scripts/seed_demo.py
+```
+
+El bloque F2 usa a `docente@demo.test` como autor y deja:
+
+| Dato | Valor fijo |
+|---|---|
+| Examen | `Diagnóstico sintético F2`, versión 1 publicada, 8 ítems congelados (uno por tipo objetivo), 12.00 puntos |
+| Asignación | grupo Norte, código `F2DEMO26`, ventana de 6 h abierta al sembrar, 3600 s, 2 intentos, orden fijo y feedback de nota |
+| PIN de `00123` Ana Lopez | `DemoAna2026x` |
+| PIN de `00124` Luis Perez | `DemoLuis2026` |
+| Intento de Luis | ya `submitted`, con 8 respuestas y sin calificar; la calificación objetiva da 6.3 |
+
+Solo se guardan los digests de los PIN; el seed imprime los PIN en claro una
+vez. Reejecutarlo no duplica filas ni rota PINs, código, ventana o intento, así
+que el mismo comando sirve para volver al estado de demo.
+
+Flujo esperado: el docente califica el intento de Luis con
+`POST /api/v1/tenants/{tenant_id}/attempts/{id}/grade` y lo revisa en el panel,
+el CSV y la auditoría; Ana inicia el suyo con el código y su PIN desde el portal
+estudiantil, por lo que el panel la muestra como `absent` hasta que entrega.
+Ningún endpoint devuelve claves de respuesta.
+
+Verificación con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_seed_demo.py` migra un esquema nuevo, corre
+el seed dos veces y comprueba conteos, PINs, ventana, intento e idempotencia.
