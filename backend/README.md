@@ -196,6 +196,60 @@ Tokens, contraseñas y digests no se registran. Con PostgreSQL descartable y
 `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_invitations_migration.py tests/test_invitations_api.py tests/test_create_tenant.py`.
 
+## Banco de preguntas · F2 T1
+
+La revisión `0008_questions` añade `questions` y `question_versions`. Cada
+pregunta tiene institución, materia y docente propietario; cada versión guarda
+tipo, enunciado, cuerpo, clave, puntos, Bloom, dificultad y tags. Las claves
+foráneas compuestas impiden mezclar instituciones y una restricción única evita
+repetir el número de versión. Editar crea una versión nueva: no existe endpoint
+para modificar una versión ni para borrar preguntas.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /questions` | Docente ve solo las propias; administrador y dirección ven todas. Devuelve resúmenes. |
+| `POST /questions` | Solo docente. Crea la pregunta y su versión 1 en una transacción. |
+| `GET /questions/{id}` | Docente propietario recibe la versión completa con clave; administrador y dirección, solo resumen; otro docente recibe `404`. |
+| `POST /questions/{id}/versions` | Solo docente propietario; crea la versión siguiente sin tocar las anteriores. |
+| `GET /questions/{id}/versions/{n}` | Mismo alcance que el detalle: clave solo para el docente propietario. |
+
+Los resúmenes exponen `id`, `subject_id`, `type`, `stem`, `points`, `bloom`,
+`difficulty`, `tags`, `version` y `created_at`; nunca `answer_key` ni `body`.
+Un docente no propietario recibe `404`; supervisión, comité, curaduría y
+cualquier otro rol reciben `403`. Otra institución en la ruta o una pregunta o
+materia de otra institución devuelven `404`. Si una sesión acumula `admin` o
+`director` junto con `teacher`, prevalece la vista resumida y nunca recibe
+`answer_key`. Las escrituras exigen `Origin` exacto y `X-CSRF-Token`; un campo
+extra devuelve `422`.
+
+Los filtros de `GET /questions` son `subject_id`, `type`, `bloom`, `difficulty`
+y `tag` (coincidencia exacta de etiqueta); se combinan con AND y el orden es
+estable por fecha de versión e `id`. `points` viaja como cadena decimal exacta
+con dos decimales, por ejemplo `"2.50"`.
+
+| Tipo | `body` | `answer_key` |
+|---|---|---|
+| `single_choice` | `options` (2–20) | `correct`: un id de opción |
+| `multiple_choice` | `options` (2–20) | `correct`: 2–20 ids únicos, subconjunto |
+| `true_false` | `{}` | `correct`: booleano |
+| `short_answer` | `{}` | `accepted` (1–20, únicos) y `case_sensitive` |
+| `numeric` | `{}` | `value` y `tolerance` como cadenas decimales; tolerancia ≥ 0 |
+| `fill_blank` | `blanks` (1–10) | un arreglo aceptado por espacio y `case_sensitive`; el enunciado contiene `{{id}}` una vez por espacio |
+| `matching` | `left` y `right` (2–20) | `pairs` como biyección que cubre toda la izquierda |
+| `ordering` | `items` (2–20) | `order`: permutación exacta de todos los ids |
+
+Ids de 1–32 caracteres y únicos en su lista; textos de 1–500; enunciado de
+1–2000; hasta 10 tags únicos de 1–32; puntos > 0 y ≤ 100 con dos decimales;
+Bloom entre `remember`, `understand`, `apply`, `analyze`, `evaluate` y `create`;
+dificultad 1–5. Los decimales se parsean con `Decimal` y se rechazan NaN,
+infinito y formas ambiguas como coma o exponente. La validación ocurre en el
+dominio antes de escribir, y un error no deja filas parciales. La materia no
+cambia entre versiones: un `subject_id` distinto devuelve `422`.
+
+Las claves y los enunciados no se registran en logs. Con PostgreSQL 17
+descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_questions_migration.py tests/test_questions_api.py tests/test_question_types.py`.
+
 ## Probar F1 con datos sintéticos
 
 Usá una base descartable, nunca una con datos reales. Después de
