@@ -47,10 +47,17 @@ class GroupView(BaseModel):
     section: str
 
 
-class Accommodation(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+class AccommodationInput(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
 
     extra_time_percent: Annotated[int, Field(ge=0, le=100)] = 0
+    read_aloud: bool = False
+
+
+class AccommodationView(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    extra_time_percent: int = 0
     read_aloud: bool = False
 
 
@@ -59,7 +66,7 @@ class EnrollmentView(BaseModel):
     external_id: str
     first_name: str
     last_name: str
-    accommodation: Accommodation
+    accommodation: AccommodationView
 
 
 class ImportRowView(BaseModel):
@@ -333,7 +340,7 @@ def _enrollment_view(row: store.Enrollment) -> EnrollmentView:
         external_id=row.external_id,
         first_name=row.first_name,
         last_name=row.last_name,
-        accommodation=Accommodation.model_validate(row.accommodation or {}),
+        accommodation=AccommodationView.model_validate(row.accommodation or {}),
     )
 
 
@@ -358,7 +365,7 @@ def update_accommodation(
     tenant_id: UUID,
     group_id: UUID,
     student_id: UUID,
-    data: Accommodation,
+    data: AccommodationInput,
     request: Request,
     context: Annotated[tuple[Staff, str], Depends(permission_context)],
 ) -> EnrollmentView:

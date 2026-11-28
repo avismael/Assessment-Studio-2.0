@@ -897,6 +897,16 @@ def test_accommodation_is_validated_and_scoped(scenario):
             headers=write_headers(tokens["teacher"]),
         )
         assert over.status_code == 422
+        for payload in (
+            {"extra_time_percent": True, "read_aloud": False},
+            {"extra_time_percent": "25", "read_aloud": False},
+        ):
+            coerced = teacher.put(
+                target,
+                json=payload,
+                headers=write_headers(tokens["teacher"]),
+            )
+            assert coerced.status_code == 422
         no_csrf = teacher.put(
             target,
             json={"extra_time_percent": 10, "read_aloud": False},
@@ -927,3 +937,16 @@ def test_accommodation_is_validated_and_scoped(scenario):
                 )
                 == "25"
             )
+
+        with engine.begin() as conn:
+            conn.execute(
+                text("UPDATE enrollments SET accommodation = CAST(:value AS jsonb)"),
+                {"value": '{"diagnosis":"private"}'},
+            )
+        legacy = teacher.get(enrollments)
+        assert legacy.status_code == 200
+        assert legacy.json()[0]["accommodation"] == {
+            "extra_time_percent": 0,
+            "read_aloud": False,
+        }
+        assert "diagnosis" not in legacy.text
