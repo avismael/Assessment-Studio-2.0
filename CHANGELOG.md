@@ -21,6 +21,10 @@
 - F2: evaluaciones con publicación versionada inmutable, vista previa sin claves, asignaciones con ventana, duración, intentos y política.
 - F2: acceso estudiantil con PIN por inscripción hasheado, sesión de intento separada del personal, plazo de servidor con adecuación, autoguardado con revisión, entrega idempotente por intento y recibo sin claves.
 - F2: migración `0010_attempts` y pruebas de concurrencia, acceso y migración verificadas de forma independiente; **227 pruebas backend**.
+- F2: calificación exacta de los ocho tipos con `Decimal`, revisiones manuales pendientes/confirmadas append-only, distinción pendiente/ausente/cero, auditoría saneada, panel de estados y CSV con protección de fórmulas; migración `0011_grading`.
+- F2: espacio docente `/app/f2` con banco de preguntas, publicación, asignaciones con PIN de un solo uso, panel, revisión y auditoría; portal estudiantil `/app/estudiante` con los ocho tipos, autoguardado con revisión, cola IndexedDB, reconexión y entrega idempotente con recibo sin nota.
+- F2: contraste de etiquetas de formulario corregido a WCAG 2.2 AA y barrido axe del portal estudiantil en ambos temas.
+- F2: semilla sintética con ocho preguntas, evaluación publicada, asignación `F2DEMO26` con PIN por estudiante y un intento entregado listo para calificar; **273 pruebas backend** y **64 Playwright** en Chromium y Firefox, más un recorrido real en navegador contra una base nueva.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
