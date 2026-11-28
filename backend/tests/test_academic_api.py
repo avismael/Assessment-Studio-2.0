@@ -8,6 +8,7 @@ from alembic import command
 from alembic.config import Config
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import IntegrityError
 
 ORIGIN = "https://demo.example.test"
 PASSWORD = "synthetic test credential"
@@ -547,3 +548,281 @@ def test_roster_preview_confirm_and_retry_preserve_nie(scenario):
         assert admin_import.json()["summary"]["enrolled"] == 1
         with engine.connect() as conn:
             assert conn.scalar(text("SELECT count(*) FROM enrollments")) == 3
+
+
+def _roster_digest(engine):
+    from hashlib import sha256
+
+    with engine.connect() as conn:
+        students = conn.execute(
+            text(
+                "SELECT id, tenant_id, external_id, first_name, last_name "
+                "FROM students ORDER BY id"
+            )
+        ).all()
+        enrollments = conn.execute(
+            text(
+                "SELECT id, tenant_id, group_id, student_id FROM enrollments ORDER BY id"
+            )
+        ).all()
+    return sha256((repr(students) + repr(enrollments)).encode()).hexdigest()
+
+
+def _roster_setup(scenario):
+    app, ids, users, engine = scenario
+    stack = ExitStack()
+    admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+    teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+    teacher2 = stack.enter_context(TestClient(app, base_url=ORIGIN))
+    south = stack.enter_context(TestClient(app, base_url=ORIGIN))
+    admin_csrf = login(admin, users["admin"], ids["north"])
+    teacher_csrf = login(teacher, users["teacher"], ids["north"])
+    teacher2_csrf = login(teacher2, users["teacher2"], ids["north"])
+    south_csrf = login(south, users["south_admin"], ids["south"])
+    north = f"{API}/tenants/{ids['north']}"
+    south_path = f"{API}/tenants/{ids['south']}"
+    north_subject = admin.post(
+        f"{north}/subjects",
+        json={"code": "MATH", "name": "Mathematics"},
+        headers=write_headers(admin_csrf),
+    ).json()
+    south_subject = south.post(
+        f"{south_path}/subjects",
+        json={"code": "MATH", "name": "Mathematics"},
+        headers=write_headers(south_csrf),
+    ).json()
+    group = teacher.post(
+        f"{north}/groups",
+        json={
+            "subject_id": north_subject["id"],
+            "school_year": 2026,
+            "grade": "7",
+            "section": "A",
+        },
+        headers=write_headers(teacher_csrf),
+    ).json()
+    south_group = south.post(
+        f"{south_path}/groups",
+        json={
+            "subject_id": south_subject["id"],
+            "school_year": 2026,
+            "grade": "7",
+            "section": "A",
+        },
+        headers=write_headers(south_csrf),
+    ).json()
+    return (
+        stack,
+        {
+            "admin": admin,
+            "teacher": teacher,
+            "teacher2": teacher2,
+            "south": south,
+        },
+        {
+            "admin": admin_csrf,
+            "teacher": teacher_csrf,
+            "teacher2": teacher2_csrf,
+            "south": south_csrf,
+        },
+        engine,
+        f"{north}/groups/{group['id']}/imports",
+        group,
+        south_group,
+        south_path,
+    )
+
+
+def _import(client, path, csrf, body, mode):
+    return client.post(
+        f"{path}?mode={mode}",
+        content=body if isinstance(body, bytes) else body.encode(),
+        headers=write_headers(csrf) | {"Content-Type": "text/csv"},
+    )
+
+
+def test_roster_preview_and_invalid_confirm_never_write(scenario):
+    stack, clients, tokens, engine, imports, _, _, _ = _roster_setup(scenario)
+    admin, csrf = clients["admin"], tokens["admin"]
+    with stack:
+        before = _roster_digest(engine)
+        preview = _import(
+            admin,
+            imports,
+            csrf,
+            "nie,first_name,last_name\n00123,Ana,Lopez\n",
+            "preview",
+        )
+        assert preview.status_code == 200
+        assert preview.json()["summary"]["new_students"] == 1
+        assert preview.json()["summary"]["enrolled"] == 0
+        assert _roster_digest(engine) == before
+
+        duplicate = "nie,first_name,last_name\nA1,Ana,Lopez\nA1,Otra,Persona\n"
+        assert _import(admin, imports, csrf, duplicate, "preview").json()["rows"][1][
+            "errors"
+        ] == ["duplicate_nie"]
+        assert _import(admin, imports, csrf, duplicate, "confirm").status_code == 422
+        assert _roster_digest(engine) == before
+
+        four = "nie,first_name,last_name\nA2,Ana,Lopez,extra\n"
+        assert _import(admin, imports, csrf, four, "preview").json()["rows"][0][
+            "errors"
+        ] == ["expected_three_columns"]
+        assert _import(admin, imports, csrf, four, "confirm").status_code == 422
+        assert _roster_digest(engine) == before
+
+        for body in (
+            b"",
+            b"nie,first_name,last_name\n",
+            b"nie,first_name,last_name\n,,\n",
+            b"nie,nombre,apellido\nA3,Ana,Lopez\n",
+        ):
+            response = _import(admin, imports, csrf, body, "preview")
+            assert response.status_code == 422
+            assert response.json()["code"] == "invalid_import"
+        assert _roster_digest(engine) == before
+
+        rows = [f"W{index:05d},Nombre{index},Apellido{index}" for index in range(1001)]
+        too_many = _import(
+            admin,
+            imports,
+            csrf,
+            "nie,first_name,last_name\n" + "\n".join(rows) + "\n",
+            "preview",
+        )
+        assert too_many.status_code == 422
+        assert too_many.json()["message"] == "import has too many rows"
+        over = _import(
+            admin,
+            imports,
+            csrf,
+            b"nie,first_name,last_name\n" + b"Z" * 1_048_576,
+            "preview",
+        )
+        assert over.status_code == 422
+        assert over.json()["message"] == "import too large"
+
+        oversized_field = (
+            b"nie,first_name,last_name\n001," + b"A" * 131_073 + b",Lopez\n"
+        )
+        field_response = _import(admin, imports, csrf, oversized_field, "preview")
+        assert field_response.status_code == 422
+        assert field_response.json()["code"] == "invalid_import"
+
+        bom_crlf = (
+            b"\xef\xbb\xbfNIE,First_Name,Last_Name\r\n"
+            b"00124,Jos\xc3\xa9 \xc3\x81ngel,Mu\xc3\xb1oz\r\n"
+        )
+        assert _import(admin, imports, csrf, bom_crlf, "preview").status_code == 200
+        confirmed = _import(admin, imports, csrf, bom_crlf, "confirm")
+        assert confirmed.status_code == 200
+        assert confirmed.json()["rows"][0]["nie"] == "00124"
+        with engine.connect() as conn:
+            assert tuple(
+                conn.execute(
+                    text("SELECT external_id, first_name, last_name FROM students")
+                ).one()
+            ) == ("00124", "José Ángel", "Muñoz")
+
+
+def test_roster_cross_tenant_scope_roles_and_csrf(scenario):
+    stack, clients, tokens, engine, imports, group, south_group, south_path = (
+        _roster_setup(scenario)
+    )
+    admin, teacher2, south = clients["admin"], clients["teacher2"], clients["south"]
+    north_tenant, south_tenant = scenario[1]["north"], scenario[1]["south"]
+    with stack:
+        assert (
+            _import(
+                admin,
+                imports,
+                tokens["admin"],
+                "nie,first_name,last_name\nN1,Ana,Lopez\n",
+                "confirm",
+            ).status_code
+            == 200
+        )
+        before = _roster_digest(engine)
+        body = "nie,first_name,last_name\nX1,Ana,Lopez\n"
+        assert (
+            _import(teacher2, imports, tokens["teacher2"], body, "confirm").status_code
+            == 403
+        )
+        assert (
+            _import(south, imports, tokens["south"], body, "confirm").status_code == 404
+        )
+        assert (
+            _import(
+                admin,
+                f"{API}/tenants/{north_tenant}/groups/{south_group['id']}/imports",
+                tokens["admin"],
+                body,
+                "confirm",
+            ).status_code
+            == 404
+        )
+        cross = _import(admin, imports, tokens["south"], body, "confirm")
+        assert cross.status_code == 403
+        assert cross.json()["code"] == "invalid_csrf"
+        assert _roster_digest(engine) == before
+
+        owns = f"{south_path}/groups/{south_group['id']}/imports"
+        assert _import(south, owns, tokens["south"], body, "confirm").status_code == 200
+        assert _roster_digest(engine) != before
+
+        with engine.connect() as conn:
+            north_student = conn.execute(
+                text("SELECT id FROM students WHERE tenant_id = :tenant"),
+                {"tenant": north_tenant},
+            ).one()
+        rejected = 0
+        for tenant, group_id, student_id in (
+            (north_tenant, south_group["id"], north_student.id),
+            (south_tenant, group["id"], north_student.id),
+        ):
+            try:
+                with engine.begin() as conn:
+                    conn.execute(
+                        text(
+                            "INSERT INTO enrollments (id, tenant_id, group_id, student_id) "
+                            "VALUES (gen_random_uuid(), :tenant, :group, :student)"
+                        ),
+                        {"tenant": tenant, "group": group_id, "student": student_id},
+                    )
+            except IntegrityError:
+                rejected += 1
+        assert rejected == 2
+
+
+def test_roster_confirm_reflects_persisted_names(scenario):
+    stack, clients, tokens, engine, imports, _, _, _ = _roster_setup(scenario)
+    admin = clients["admin"]
+    with stack:
+        assert (
+            _import(
+                admin,
+                imports,
+                tokens["admin"],
+                "nie,first_name,last_name\n00123,Ana,Lopez\n",
+                "confirm",
+            ).status_code
+            == 200
+        )
+        second = _import(
+            admin,
+            imports,
+            tokens["admin"],
+            "nie,first_name,last_name\n00123,Ana Maria,Lopez Diaz\n",
+            "confirm",
+        )
+        assert second.status_code == 200
+        echoed = second.json()["rows"][0]
+        with engine.connect() as conn:
+            stored = conn.execute(
+                text(
+                    "SELECT first_name, last_name FROM students "
+                    "WHERE external_id = '00123'"
+                )
+            ).one()
+        assert (echoed["first_name"], echoed["last_name"]) == tuple(stored)

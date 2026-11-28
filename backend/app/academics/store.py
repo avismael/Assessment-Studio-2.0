@@ -128,7 +128,8 @@ def upsert_student(
             INSERT INTO students (id, tenant_id, external_id, first_name, last_name)
             VALUES (gen_random_uuid(), :tenant, :external, :first, :last)
             ON CONFLICT (tenant_id, external_id) DO UPDATE
-                SET external_id = EXCLUDED.external_id
+                SET first_name = EXCLUDED.first_name,
+                    last_name = EXCLUDED.last_name
             RETURNING id, (xmax = 0) AS inserted
         """),
         {

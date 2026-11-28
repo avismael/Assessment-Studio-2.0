@@ -40,34 +40,37 @@ def parse(body: bytes) -> list[RosterRow]:
 
     rows: list[RosterRow] = []
     seen: set[str] = set()
-    for line, record in enumerate(reader, start=2):
-        if not any(cell.strip() for cell in record):
-            continue
-        if len(rows) >= MAX_ROWS:
-            raise RosterError("import has too many rows")
-        row = RosterRow(
-            line=line,
-            nie=record[0].strip() if record else "",
-            first_name=record[1].strip() if len(record) > 1 else "",
-            last_name=record[2].strip() if len(record) > 2 else "",
-        )
-        if len(record) != 3:
-            row.errors.append("expected_three_columns")
-        if not _NIE.fullmatch(row.nie):
-            row.errors.append("invalid_nie")
-        elif row.nie in seen:
-            row.errors.append("duplicate_nie")
-        else:
-            seen.add(row.nie)
-        for label, value in (
-            ("first_name", row.first_name),
-            ("last_name", row.last_name),
-        ):
-            if not 1 <= len(value) <= 100:
-                row.errors.append(f"invalid_{label}")
-            elif any(ord(character) < 32 for character in value):
-                row.errors.append(f"invalid_{label}")
-        rows.append(row)
+    try:
+        for line, record in enumerate(reader, start=2):
+            if not any(cell.strip() for cell in record):
+                continue
+            if len(rows) >= MAX_ROWS:
+                raise RosterError("import has too many rows")
+            row = RosterRow(
+                line=line,
+                nie=record[0].strip() if record else "",
+                first_name=record[1].strip() if len(record) > 1 else "",
+                last_name=record[2].strip() if len(record) > 2 else "",
+            )
+            if len(record) != 3:
+                row.errors.append("expected_three_columns")
+            if not _NIE.fullmatch(row.nie):
+                row.errors.append("invalid_nie")
+            elif row.nie in seen:
+                row.errors.append("duplicate_nie")
+            else:
+                seen.add(row.nie)
+            for label, value in (
+                ("first_name", row.first_name),
+                ("last_name", row.last_name),
+            ):
+                if not 1 <= len(value) <= 100:
+                    row.errors.append(f"invalid_{label}")
+                elif any(ord(character) < 32 for character in value):
+                    row.errors.append(f"invalid_{label}")
+            rows.append(row)
+    except csv.Error:
+        raise RosterError("invalid CSV") from None
     if not rows:
         raise RosterError("import has no data rows")
     return rows
