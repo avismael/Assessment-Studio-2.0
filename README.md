@@ -28,7 +28,7 @@ cd backend && uv sync --locked && uv run --locked uvicorn app.main:app --host 12
 |---|---|
 | [Frontend](frontend/README.md) | `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:smoke` (requiere instalar navegadores) |
 | [Backend](backend/README.md) | `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, `uv run --locked pytest` |
-| [CI](.github/workflows/ci.yml) | Repite los checks en Ubuntu 24.04; no despliega. |
+| [CI](.github/workflows/ci.yml) | Repite los checks en Ubuntu 24.04 con PostgreSQL 17 para las pruebas de integración; no despliega. |
 
 Versiones, licencias y generación de SBOM: [ADR de F0](docs/adr/0008-bootstrap-fase-0.md). Estado de la puerta y evidencia pendiente: [ROADMAP](ROADMAP.md).
 
