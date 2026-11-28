@@ -468,7 +468,7 @@ export function AssignmentsPanel({ tenantId, roles }: { tenantId: string; roles:
                           versión {assignment.version} del examen
                         </span>
                       </td>
-                      <td>{groupName(assignment.group_id)}</td>
+                      <td className="whitespace-nowrap">{groupName(assignment.group_id)}</td>
                       <td className="font-mono">{assignment.code}</td>
                       <td className="whitespace-nowrap">
                         <span className="block">{formatCompactDateTime(assignment.starts_at)}</span>
@@ -476,7 +476,7 @@ export function AssignmentsPanel({ tenantId, roles }: { tenantId: string; roles:
                           hasta {formatCompactDateTime(assignment.ends_at)}
                         </span>
                       </td>
-                      <td>{formatDuration(assignment.duration_seconds)}</td>
+                      <td className="whitespace-nowrap">{formatDuration(assignment.duration_seconds)}</td>
                       <td>{assignment.max_attempts}</td>
                       <td>{policyLabel(assignment.policy)}</td>
                       <td>
