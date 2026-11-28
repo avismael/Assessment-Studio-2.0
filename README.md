@@ -30,6 +30,8 @@ Alternativa con Compose: copiá `.env.example` a `.env`, completá `POSTGRES_PAS
 
 La cuenta `admin@demo.test` ve la pestaña **Invitaciones**: crea un enlace de un solo uso y la persona invitada define su contraseña en `/app/accept#token=…`. El token no se envía al servidor al abrir el enlace.
 
+**Vista previa F2 (rama `feat/phase-2-exam-engine`):** el seed siembra ocho preguntas objetivas, una evaluación publicada, la asignación `F2DEMO26` y un intento ya entregado. Con la sesión de `docente@demo.test` abrí **http://localhost:5173/app/f2** (o el enlace **Espacio docente F2** del panel) para autoría, publicación, asignaciones, PIN, panel, revisión y auditoría. El portal estudiantil está en **http://localhost:5173/app/estudiante**: institución `demo-north`, código `F2DEMO26`, NIE `00123` y el PIN que imprime el seed. La ventana de la asignación queda fija al sembrar; si la base es vieja, volvé a sembrar una nueva.
+
 No uses datos reales. La vista previa no despliega ni publica nada.
 
 ## Verificar

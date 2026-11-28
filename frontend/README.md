@@ -102,6 +102,78 @@ con `invalid_session` limpia la sesión y regresa al login.
 `/` y `/guia` siguen disponibles con el mismo contenido, navegación “Principal”, títulos y
 preferencia de tema claro/oscuro. `/app` agrega la entrada “Demo F1” al menú.
 
+## Portal estudiantil F2
+
+`/app/estudiante` es el portal del estudiante: no usa la sesión de personal ni un selector de
+institución. Es una vista de demostración con datos sintéticos.
+
+1. **Acceso.** El estudiante escribe el identificador de la institución, el código de la
+   evaluación, su NIE y el PIN que le entregó el docente. Un NIE o PIN incorrecto devuelve un
+   único mensaje genérico: la pantalla nunca revela qué campo falló. La sesión de acceso dura 30
+   minutos y vive en la cookie `__Host-student_session`; el token CSRF queda solo en memoria.
+2. **Intento.** Al comenzar, el servidor devuelve el intento con su plazo. La pantalla muestra una
+   pregunta por vez, una lista de progreso con «Respondida»/«Sin responder», navegación anterior y
+   siguiente, y un editor por tipo: selección simple y múltiple, verdadero/falso, respuesta corta,
+   numérica, completar espacios, relacionar y ordenar. Relacionar usa listas desplegables y ordenar
+   usa botones «Subir»/«Bajar»: los ocho tipos se completan solo con teclado.
+3. **Guardado.** Cada ítem se guarda con un retardo corto y envía `expected_revision` con la
+   última revisión confirmada por el servidor. Ante `revision_conflict`, la pantalla recarga el
+   estado del ítem, conserva la respuesta local y avisa que queda pendiente de sincronizar.
+4. **Sin conexión.** Las respuestas sin confirmar se guardan en IndexedDB (base
+   `assessment-student-portal`, almacén `pending_answers`) con la clave intento + ítem, la
+   respuesta, la revisión esperada y una secuencia local creciente. Al reconectar o volver a la
+   pestaña se refrescan el estado y el plazo del servidor y después se vacía la cola; también se
+   vacía antes de entregar. Al vaciar solo se borra la versión enviada, así que una respuesta más
+   nueva nunca se pierde. El indicador muestra los estados reales: guardado, guardando, sin conexión
+   con N respuestas en cola, reintentando, sesión vencida o intento cerrado.
+5. **Sesión vencida.** Un `401 invalid_session` no descarta nada: la pantalla pide el PIN otra vez,
+   reanuda el mismo intento y vacía la cola con la nueva sesión.
+6. **Plazo.** El contador se calcula desde `deadline_at` con el desfase de reloj observado en las
+   respuestas del servidor. Avisa cerca del cierre y dice explícitamente que el servidor decide el
+   plazo; no existe ninguna forma de extenderlo desde el navegador.
+7. **Entrega.** La entrega pide confirmación, vacía la cola, usa una sola `Idempotency-Key` por
+   intento de envío y la reutiliza en los reintentos. Si el servidor responde `attempt_expired`, la
+   pantalla explica que las respuestas quedaron guardadas y que el plazo venció. El recibo muestra
+   intento, código, versión, estado y hora del servidor, sin nota ni respuestas correctas.
+
+El portal nunca pide ni muestra claves de respuesta. No guarda NIE, PIN, tokens ni claves en
+`localStorage`, `sessionStorage` ni IndexedDB; solo guarda respuestas pendientes. Las formas de
+solicitud y respuesta salen de `backend/app/attempts/api.py`, `store.py` y del contrato de
+calificación de `backend/app/grading/domain.py`.
+
+## Espacio docente F2 (T5, slice A)
+
+La ruta `/app/f2` la monta el shell de la aplicación dentro de una sesión de personal ya
+autenticada. El workspace no muestra un formulario de acceso: pide `GET /auth/me` para obtener el
+token CSRF en memoria y, si la sesión no es válida, solo muestra un aviso.
+
+| Pestaña | Operación |
+|---|---|
+| Banco de preguntas | Lista y filtra; crea preguntas de los ocho tipos objetivos con su clave; crea versiones inmutables; inspecciona una versión |
+| Evaluaciones | Crea borradores, compone versiones con ítems y `max_points` (dos decimales), previsualiza sin claves y publica con confirmación explícita |
+| Asignaciones | Crea la asignación con grupo, versión publicada, ventana, duración, intentos y política; genera PIN por inscripción |
+| Panel de estado | Estado técnico por estudiante, último contacto, puntos/nota o `null`, descarga del CSV del grupo con la sesión autenticada |
+| Revisión | Califica respuestas objetivas y registra revisiones manuales pendientes o confirmadas con motivo; muestra la revisión anterior |
+| Auditoría | Eventos recientes de solo lectura para administración y dirección; docencia ve un estado explicativo sin consulta |
+
+Decisiones y límites:
+
+- Las claves de respuestas solo se muestran al docente autor. Una cuenta que combina docencia con
+  administración o dirección recibe solo resúmenes: no puede ver claves ni autorar ítems. Para
+  autorar, usá una cuenta exclusivamente docente. Es una decisión de autorización aceptada en T1,
+  no un defecto de esta interfaz.
+- El token CSRF, las claves, los PIN y el NIE no se guardan en `localStorage`, `sessionStorage` ni
+  IndexedDB. Los PIN viven solo en el estado del componente y desaparecen al cerrar el bloque.
+- Publicar es irreversible; la UI exige marcar la confirmación antes de enviar.
+- La vista previa lee la versión de evaluación, que nunca incluye claves de respuestas.
+- El panel de estado es técnico: distingue ausente, pendiente y cero, y no infiere fraude ni
+  atención.
+- La auditoría es append-only y la interfaz no ofrece edición ni borrado.
+- Solo se ofrecen como asignables las versiones publicadas más recientes de cada evaluación,
+  porque la API no enumera versiones anteriores de una evaluación.
+- Los errores de mutación se muestran con su código y un mensaje en español; nunca se muestra el
+  HTML o el texto crudo del servidor.
+
 ## Checks
 
 Desde `frontend/`:
@@ -124,6 +196,23 @@ solo para administración, la creación con token mostrado una vez y enlace con 
 del token en el almacenamiento del navegador, la aceptación con token y login, el sobre
 `{code, message}` para token inválido o vencido, la validación de 12 caracteres y la visita sin
 token. No prueba la API real, el vencimiento ni la base de datos.
+
+`tests/f2-student.spec.ts` cubre el portal estudiantil con `page.route`: mensaje genérico de
+acceso, inicio del intento con contador, una respuesta de cada uno de los ocho tipos (incluido el
+recorrido solo con teclado), recuperación de `revision_conflict`, cola sin conexión con
+`context.setOffline` y vaciado al reconectar, reingreso con PIN que conserva la cola, reutilización
+de la `Idempotency-Key` en la entrega, mensaje de entrega fuera de plazo y recibo sin nota.
+Comprueba además que `localStorage`, `sessionStorage` e IndexedDB no contienen PIN, NIE, CSRF ni
+claves de respuesta. No prueba la API real, las cookies ni la base de datos.
+
+`tests/f2-teacher.spec.ts` cubre el espacio docente con `page.route`: creación de una pregunta de
+selección simple con su clave, confirmación explícita antes de publicar y vista previa sin claves,
+creación de una asignación con la tabla de PIN de una sola vez, estados ausente/pendiente/cero en
+el panel, revisión manual pendiente y luego confirmada con la revisión anterior visible, y la
+auditoría restringida a administración (con un estado explicativo y sin consulta para docencia).
+También comprueba que el token CSRF y los PIN no quedan en `localStorage` ni `sessionStorage`. La
+ruta `/app/f2` la conecta el shell; el test la recorre con el formulario de acceso de la demo. No
+prueba la API real, las cookies ni la base de datos.
 
 El humo usa el build de producción en loopback (puerto 4173). En Ubuntu, si faltan dependencias
 del sistema, consultá los requisitos de Playwright antes de instalarlas.

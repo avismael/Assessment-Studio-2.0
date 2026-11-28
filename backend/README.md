@@ -196,6 +196,267 @@ Tokens, contraseñas y digests no se registran. Con PostgreSQL descartable y
 `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_invitations_migration.py tests/test_invitations_api.py tests/test_create_tenant.py`.
 
+## Banco de preguntas · F2 T1
+
+La revisión `0008_questions` añade `questions` y `question_versions`. Cada
+pregunta tiene institución, materia y docente propietario; cada versión guarda
+tipo, enunciado, cuerpo, clave, puntos, Bloom, dificultad y tags. Las claves
+foráneas compuestas impiden mezclar instituciones y una restricción única evita
+repetir el número de versión. Editar crea una versión nueva: no existe endpoint
+para modificar una versión ni para borrar preguntas.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /questions` | Docente ve solo las propias; administrador y dirección ven todas. Devuelve resúmenes. |
+| `POST /questions` | Solo docente. Crea la pregunta y su versión 1 en una transacción. |
+| `GET /questions/{id}` | Docente propietario recibe la versión completa con clave; administrador y dirección, solo resumen; otro docente recibe `404`. |
+| `POST /questions/{id}/versions` | Solo docente propietario; crea la versión siguiente sin tocar las anteriores. |
+| `GET /questions/{id}/versions/{n}` | Mismo alcance que el detalle: clave solo para el docente propietario. |
+
+Los resúmenes exponen `id`, `subject_id`, `type`, `stem`, `points`, `bloom`,
+`difficulty`, `tags`, `version` y `created_at`; nunca `answer_key` ni `body`.
+Un docente no propietario recibe `404`; supervisión, comité, curaduría y
+cualquier otro rol reciben `403`. Otra institución en la ruta o una pregunta o
+materia de otra institución devuelven `404`. Si una sesión acumula `admin` o
+`director` junto con `teacher`, prevalece la vista resumida y nunca recibe
+`answer_key`. Las escrituras exigen `Origin` exacto y `X-CSRF-Token`; un campo
+extra devuelve `422`.
+
+Los filtros de `GET /questions` son `subject_id`, `type`, `bloom`, `difficulty`
+y `tag` (coincidencia exacta de etiqueta); se combinan con AND y el orden es
+estable por fecha de versión e `id`. `points` viaja como cadena decimal exacta
+con dos decimales, por ejemplo `"2.50"`.
+
+| Tipo | `body` | `answer_key` |
+|---|---|---|
+| `single_choice` | `options` (2–20) | `correct`: un id de opción |
+| `multiple_choice` | `options` (2–20) | `correct`: 2–20 ids únicos, subconjunto |
+| `true_false` | `{}` | `correct`: booleano |
+| `short_answer` | `{}` | `accepted` (1–20, únicos) y `case_sensitive` |
+| `numeric` | `{}` | `value` y `tolerance` como cadenas decimales; tolerancia ≥ 0 |
+| `fill_blank` | `blanks` (1–10) | un arreglo aceptado por espacio y `case_sensitive`; el enunciado contiene `{{id}}` una vez por espacio |
+| `matching` | `left` y `right` (2–20) | `pairs` como biyección que cubre toda la izquierda |
+| `ordering` | `items` (2–20) | `order`: permutación exacta de todos los ids |
+
+Ids de 1–32 caracteres y únicos en su lista; textos de 1–500; enunciado de
+1–2000; hasta 10 tags únicos de 1–32; puntos > 0 y ≤ 100 con dos decimales;
+Bloom entre `remember`, `understand`, `apply`, `analyze`, `evaluate` y `create`;
+dificultad 1–5. Los decimales se parsean con `Decimal` y se rechazan NaN,
+infinito y formas ambiguas como coma o exponente. La validación ocurre en el
+dominio antes de escribir, y un error no deja filas parciales. La materia no
+cambia entre versiones: un `subject_id` distinto devuelve `422`.
+
+Las claves y los enunciados no se registran en logs. Con PostgreSQL 17
+descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_questions_migration.py tests/test_questions_api.py tests/test_question_types.py`.
+
+## Evaluaciones y asignaciones · F2 T2
+
+La revisión `0009_assessments` añade `assessments`, `exam_versions`,
+`version_items` y `assignments`. Un examen pertenece a una materia y a un
+docente; cada versión congela un snapshot de ítems, blueprint y política de
+retroalimentación al publicarse. Publicar no modifica intentos ni versiones
+anteriores, y una versión publicada no se puede editar ni borrar por SQL: dos
+triggers rechazan `UPDATE`/`DELETE` de la versión y cualquier cambio en sus
+ítems. Las claves foráneas compuestas impiden mezclar instituciones.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /assessments` | Docente autor. `404 subject_not_found` si la materia es de otra institución. |
+| `GET /assessments` | Docente ve las propias; administrador y dirección, todas. Incluye última versión y estado. |
+| `POST /assessments/{id}/versions` | Docente propietario; crea el siguiente borrador. Otro docente recibe `404`. |
+| `POST /assessments/{id}/versions/{n}/publish` | Docente propietario. Repetir publicación devuelve `409 already_published`. |
+| `GET /assessments/{id}/versions/{n}` | Docente propietario, administrador y dirección. Nunca incluye `answer_key`. |
+| `POST /assignments` | Docente propietario del grupo y del examen; la versión debe estar publicada. |
+| `GET /assignments` | Docente ve los de sus grupos; administrador y dirección, todos. |
+| `GET /assignments/{id}` | Mismo alcance que el listado. No existe acceso estudiantil en T2. |
+
+Una versión recibe `items` con al menos un elemento, posiciones únicas y
+contiguas desde 0, sin repetir versión de pregunta, y `max_points` con dos
+decimales, mayor que 0 y menor o igual a los puntos de la pregunta referenciada.
+`blueprint` admite solo `instructions` (1–2000); `feedback_policy` exige
+`show_score` booleano y opcionalmente `show_keys` (por defecto `false`). Una
+asignación exige `starts_at` con zona horaria, `starts_at < ends_at`, duración
+de 60 a 86400 segundos que no exceda la ventana, 1–10 intentos y `policy`
+exacta con `order` (`fixed`/`random`) y `feedback` (`score`/`none`). El servidor
+genera un código de 8 caracteres `A-Z0-9` único por institución.
+
+Errores: `404` para otra institución, recurso invisible o docente no
+propietario; `422` para validación; `409` al republicar. Las escrituras exigen
+`Origin` exacto y `X-CSRF-Token`. `points` y `max_points` viajan como cadenas
+decimales exactas. Los listados y la vista previa nunca exponen claves de
+respuesta. Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_assessments_migration.py tests/test_assessments_api.py`.
+
+## Acceso estudiantil e intentos · F2 T3
+
+El estudiante ya puede identificarse con código de asignación, NIE y PIN
+individual, iniciar o retomar su intento, guardar respuestas con revisión y
+entregar una sola vez. El plazo y la nota pendiente siguen siendo del servidor:
+el navegador solo muestra lo que la API confirma.
+
+```sh
+# con PostgreSQL 17 descartable y TEST_DATABASE_URL
+uv run --locked pytest tests/test_attempts_migration.py tests/test_attempts_api.py
+```
+
+### Esquema
+
+La revisión `0010_attempts` añade `enrollment_pins`, `access_sessions`,
+`attempts`, `attempt_items`, `answers` e `idempotency_records`. Agrega además
+las claves únicas `(tenant_id, id)` que faltaban en `enrollments` y
+`assignments` para las claves foráneas compuestas. Guarda solo digests SHA-256
+de 32 bytes para PIN y token de sesión, exige `revision >= 1`, `max_points > 0`,
+`deadline_at > started_at` y una respuesta JSON de tipo objeto o arreglo. El
+descenso elimina solo lo agregado y conserva los datos de `0009_assessments`.
+
+| Tabla | Restricciones clave |
+|---|---|
+| `enrollment_pins` | Una fila por inscripción; digest único; rotación actualiza `pin_digest` y `rotated_at`. |
+| `access_sessions` | Token opaco hasheado, vencimiento y revocación; FK compuesta a asignación, inscripción y estudiante. |
+| `attempts` | Único por institución, asignación, estudiante y número; estados `active`, `submitted`, `expired`, `graded`, `under_review`. |
+| `attempt_items` | Orden e ítems congelados al iniciar; únicos por posición y por versión de pregunta. |
+| `answers` | Una respuesta por ítem de intento; revisión y hora del servidor. |
+| `idempotency_records` | Único por institución, alcance y clave; guarda el recibo devuelto. |
+
+### PINs
+
+`POST /api/v1/tenants/{tenant_id}/assignments/{assignment_id}/pins` genera un
+PIN aleatorio URL-safe de 12 caracteres para cada inscripción del grupo,
+reemplaza los anteriores y los devuelve una sola vez como
+`{student_id, external_id, first_name, last_name, pin}`. Solo el docente
+propietario del grupo puede llamarlo; administración, dirección y otro docente
+reciben `403` o `404`, y otra institución devuelve `404 tenant_not_found`. Exige
+`Origin` exacto y `X-CSRF-Token`. El PIN no se registra ni se guarda en claro.
+
+### Rutas del estudiante
+
+| Ruta bajo `/api/v1` | Contrato |
+|---|---|
+| `POST /student/access` | Público; `{tenant_slug, assignment_code, nie, pin}`. Reemplaza una cookie `__Host-student_session` separada de la de personal y devuelve nombres, asignación, ventana, `csrf_token` y `expires_at`. |
+| `POST /student/attempts` | Cookie, `Origin` y CSRF. Inicia o retoma el intento activo; crea uno nuevo si no hay. |
+| `GET /student/attempts/{id}` | Cookie. Actualiza último contacto, vence si corresponde y devuelve estado, plazo, ítems y respuestas guardadas. |
+| `PUT /student/attempts/{id}/answers/{item_id}` | Cookie, `Origin` y CSRF. Guarda `{response, expected_revision?}` y devuelve `{item_id, revision, server_received_at}`. |
+| `POST /student/attempts/{id}/submit` | Cookie, `Origin`, CSRF e `Idempotency-Key` (8–128). Devuelve el recibo. |
+| `GET /student/attempts/{id}/receipt` | Cookie. Devuelve el recibo solo si el intento ya se entregó. |
+
+La sesión estudiantil dura 30 minutos; si vence durante un intento, el
+estudiante vuelve a entrar con su PIN y retoma el mismo intento mientras la
+ventana siga abierta. Ninguna ruta estudiantil acepta la cookie de personal y
+ninguna ruta de personal acepta la cookie estudiantil. Las mutaciones exigen
+`Origin` exacto y el `X-CSRF-Token` derivado del token de acceso; los `GET` solo
+piden la cookie.
+
+### Plazo, guardado y entrega
+
+Al iniciar, el servidor bloquea asignación e inscripción, verifica ventana e
+intentos y congela ítems y orden con una semilla propia. El plazo es
+`min(inicio + duración × (1 + extra_time_percent/100), ends_at)`, con la
+adecuación de la inscripción y sin pasar del cierre. Un reloj de cliente no
+extiende el plazo.
+
+Cada respuesta tiene revisión de servidor. `expected_revision` distinto devuelve
+`409 revision_conflict` y no sobrescribe nada. La entrega exige
+`Idempotency-Key`: la misma clave y solicitud devuelven el mismo recibo; otra
+clave sobre un intento ya entregado devuelve `409 submit_conflict`. Un intento
+fuera de plazo se marca `expired`, conserva sus respuestas y rechaza la entrega
+con `409 attempt_expired`; no se acepta una entrega tardía aunque el cliente
+haya guardado respuestas sin conexión.
+
+Errores: `401 invalid_access` es genérico para slug, código, NIE o PIN
+inválidos; `403 assignment_closed` para ventana cerrada; `409` para límite de
+intentos, intento cerrado, conflicto de revisión, conflicto de entrega o recibo
+no disponible; `422` para cuerpo inválido o clave de idempotencia;
+`429 access_limited` con `Retry-After` cuando se excede el límite por origen. El
+acceso usa la misma tabla y mecanismo del límite de login, con un contador por
+origen separado del de personal. Ninguna respuesta estudiantil incluye NIE,
+claves de respuesta, puntajes ni datos de otro estudiante.
+
+Limitaciones de este corte: no hay eventos en vivo, panel de supervisión,
+comandos ni calificación. `SUP-01`, la nota y la revisión manual son T4.
+
+## Calificación, panel y auditoría · F2 T4
+
+El docente propietario ya puede calificar automáticamente los ocho tipos
+objetivos, corregir una nota con revisiones inmutables y distinguir pendiente,
+ausente y cero. Administración y dirección pueden consultar el panel, el CSV y
+la auditoría sin modificar notas. Ningún endpoint devuelve claves de respuesta.
+
+```sh
+# con PostgreSQL 17 descartable y TEST_DATABASE_URL
+uv run --locked pytest tests/test_grading_migration.py tests/test_grading_rules.py tests/test_grading_api.py
+```
+
+### Esquema
+
+La revisión `0011_grading` añade `earned_points`, `max_points`, `score` y
+`graded_at` a `attempts`, la tabla `grade_revisions`, la tabla `audit_events` y
+la clave única `(tenant_id, id)` en `answers` que necesita la clave foránea
+compuesta. También agrega restricciones de coherencia: puntos no negativos,
+máximo positivo, nota entre 0 y 10 y `score = round(10 × earned / max, 1)`
+cuando los tres valores existen. Un intento pendiente puede tener totales sin
+nota; un intento sin calificar deja las cuatro columnas en `NULL`.
+
+| Tabla | Restricciones clave |
+|---|---|
+| `grade_revisions` | `source` objetivo/manual; `status` pendiente/confirmado; pendiente sin puntos; confirmado con puntos; `rationale` obligatorio y no vacío en manuales; FK compuesta `(tenant_id, answer_id)`. |
+| `audit_events` | `metadata` JSONB de tipo objeto; acción, objetivo y resultado no vacíos; índices por institución/fecha y por objetivo. |
+| Triggers | `UPDATE` y `DELETE` sobre `grade_revisions` y `audit_events` fallan con `check_violation`; el historial solo crece. |
+
+El descenso elimina las columnas y tablas nuevas, sus triggers y la clave de
+`answers`, y conserva los datos de `0010_attempts`.
+
+### Reglas de nota
+
+| Tipo | Regla F2 |
+|---|---|
+| `single_choice`, `true_false` | ID canónico o booleano exacto; todo o nada. |
+| `multiple_choice` | Igualdad exacta de conjuntos con la clave; todo o nada. |
+| `short_answer` | `trim` + NFC; `casefold` salvo `case_sensitive`; solo aliases explícitos, sin regex. |
+| `numeric` | `Decimal` con coma, punto o fracción simple y tolerancia absoluta; sin `eval`, exponente, NaN ni infinito; ambigüedad o error = 0. |
+| `fill_blank` | Proporción de espacios con alguna respuesta aceptada; cada espacio cuenta una vez. |
+| `matching` | Pares correctos / pares de la izquierda; acotado a 1. |
+| `ordering` | Posiciones correctas / n; acotado a 1. |
+
+`points = max_points × proporción`, cuantizado a dos decimales con redondeo
+mitad hacia arriba y acotado entre 0 y `max_points`. La nota del intento es
+`10 × puntos confirmados / máximo aplicable`, cuantizada a un decimal; una
+respuesta pendiente deja el intento en `under_review` sin nota, nunca en cero.
+Un intento no iniciado es ausente. Los tipos abiertos con rúbrica quedan fuera
+de F2.
+
+### Rutas
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /attempts/{id}/grade` | Docente propietario del grupo y del examen. Califica respuestas existentes con revisiones confirmadas, omite las no respondidas y devuelve totales. Repetir devuelve `409 already_graded`; un intento activo, `409 attempt_not_submitted`. |
+| `GET /attempts/{id}/review` | Docente propietario; administración y dirección en lectura. Devuelve ítem, enunciado, máximo, respuesta y última revisión; nunca la clave. |
+| `POST /answers/{id}/grade` | Docente propietario. Cuerpo `{status, points?, rationale}`; pendiente exige `points` nulo, confirmado exige puntos entre 0 y el máximo. Crea una revisión manual, recalcula y audita. |
+| `GET /assignments/{id}/attempts` | Docente propietario; administración y dirección. Una fila por inscrito con último intento, estado, horas y totales; los pendientes y ausentes no muestran nota. |
+| `GET /groups/{id}/grades` | Docente propietario; administración y dirección. CSV `external_id,first,last,status,earned,max,score` de la asignación más reciente del grupo. |
+| `GET /audit` | Solo administración y dirección; eventos recientes con metadatos saneados. |
+
+Las escrituras exigen `Origin` exacto y `X-CSRF-Token`. Otra institución en la
+ruta devuelve `404 tenant_not_found`; un recurso de otro docente, `404`; el
+resto de roles, `403`. La calificación manual materializa primero las
+revisiones objetivas de las demás respuestas para que el total sea coherente,
+sin sobrescribir revisiones manuales existentes. Todas las validaciones ocurren
+antes de escribir: un `422` no deja revisiones ni eventos parciales.
+
+El estado del panel usa `active`, `submitted`, `expired`, `under_review` y
+`graded`; los intentos inexistentes aparecen como `absent`. El CSV traduce
+`under_review` a `pending`, mantiene `absent` separado y antepone `'` a las
+celdas que comienzan con `=`, `+`, `-`, `@` o un carácter de control para
+evitar fórmulas. El orden es estable por apellido, nombre, identificador y
+`id`.
+
+Cada calificación y revisión manual agrega un evento append-only con actor,
+acción, objetivo, resultado, correlación y metadatos sin respuestas ni claves.
+Los eventos se consultan solo con rol autorizado. Las limitaciones de este
+corte: no hay ponderaciones por período, recuperación ni aprobación de comité;
+el CSV usa la asignación más reciente del grupo y no una libreta ponderada; la
+revisión manual se rechaza mientras el intento sigue activo.
+
 ## Probar F1 con datos sintéticos
 
 Usá una base descartable, nunca una con datos reales. Después de
@@ -215,3 +476,38 @@ No crea datos reales ni se ejecuta sin `SEED_DEMO=1`.
 Con `uv run --locked uvicorn app.main:app --host 127.0.0.1` podés abrir
 `http://127.0.0.1:8000/docs`, iniciar sesión con el ID de institución y probar
 las rutas. La interfaz web de F1 todavía no existe; esta es una vista de API.
+
+## Probar F2 con el seed sintético
+
+El mismo seed agrega un examen publicado, una asignación abierta y un intento
+entregado, para recorrer autoría, entrega y calificación sin datos reales.
+Después de `alembic upgrade head`, desde `backend/`:
+
+```sh
+SEED_DEMO=1 DATABASE_URL='postgresql+psycopg://…' \
+  uv run --locked python scripts/seed_demo.py
+```
+
+El bloque F2 usa a `docente@demo.test` como autor y deja:
+
+| Dato | Valor fijo |
+|---|---|
+| Examen | `Diagnóstico sintético F2`, versión 1 publicada, 8 ítems congelados (uno por tipo objetivo), 12.00 puntos |
+| Asignación | grupo Norte, código `F2DEMO26`, ventana de 6 h abierta al sembrar, 3600 s, 2 intentos, orden fijo y feedback de nota |
+| PIN de `00123` Ana Lopez | `DemoAna2026x` |
+| PIN de `00124` Luis Perez | `DemoLuis2026` |
+| Intento de Luis | ya `submitted`, con 8 respuestas y sin calificar; la calificación objetiva da 6.3 |
+
+Solo se guardan los digests de los PIN; el seed imprime los PIN en claro una
+vez. Reejecutarlo no duplica filas ni rota PINs, código, ventana o intento, así
+que el mismo comando sirve para volver al estado de demo.
+
+Flujo esperado: el docente califica el intento de Luis con
+`POST /api/v1/tenants/{tenant_id}/attempts/{id}/grade` y lo revisa en el panel,
+el CSV y la auditoría; Ana inicia el suyo con el código y su PIN desde el portal
+estudiantil, por lo que el panel la muestra como `absent` hasta que entrega.
+Ningún endpoint devuelve claves de respuesta.
+
+Verificación con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_seed_demo.py` migra un esquema nuevo, corre
+el seed dos veces y comprueba conteos, PINs, ventana, intento e idempotencia.

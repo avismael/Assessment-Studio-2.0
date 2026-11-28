@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { KeyboardEvent, RefObject } from "react";
+import { Link } from "react-router";
 
 import { listGroups, listSubjects } from "../api";
 import type { Group, Session, Subject } from "../api";
@@ -134,6 +135,12 @@ export function Dashboard({
                 </span>
               ))}
             </div>
+            <Link
+              to="/app/f2"
+              className="btn btn-primary min-h-11 motion-reduce:transition-none"
+            >
+              Espacio docente F2
+            </Link>
             <button
               type="button"
               onClick={onLogout}

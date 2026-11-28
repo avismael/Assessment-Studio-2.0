@@ -39,3 +39,14 @@
     outline-offset: 3px;
   }
 }
+
+/* daisyUI's .label uses 60% base-content, which fails the WCAG 2.2 AA
+   contrast target for labels and help text in both themes. Kept unlayered so
+   it wins over the plugin's unlayered rule. */
+label.label,
+p.label,
+span.label,
+legend.label {
+  color: var(--color-base-content);
+  white-space: normal;
+}
