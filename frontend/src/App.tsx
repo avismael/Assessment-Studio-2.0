@@ -62,11 +62,12 @@ export function App({ initialTheme }: { initialTheme: Theme }) {
   const dark = theme === "assessment-dark";
 
   useEffect(() => {
+    const isDemoPath = Boolean(matchPath("/app", pathname) ?? matchPath("/app/*", pathname));
     const title = matchPath("/", pathname)
       ? ""
       : matchPath("/guia", pathname)
         ? "Guía de la base | "
-        : matchPath("/app", pathname)
+        : isDemoPath
           ? "Demo F1 | "
           : "Página no encontrada | ";
     document.title = `${title}Assessment Studio 2.0`;
@@ -110,6 +111,7 @@ export function App({ initialTheme }: { initialTheme: Theme }) {
           <Route path="/" element={<Home />} />
           <Route path="/guia" element={<Guide />} />
           <Route path="/app" element={<F1App />} />
+          <Route path="/app/*" element={<F1App />} />
           <Route path="*" element={
             <section>
               <h1 className="text-4xl font-bold">Página no encontrada</h1>

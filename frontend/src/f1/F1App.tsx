@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import { useLocation } from "react-router";
 
 import { clearSessionToken, logout, setUnauthorizedHandler } from "../api";
 import type { Session } from "../api";
 import { errorParts } from "../demo";
+import { AcceptInvitation } from "./AcceptInvitation";
 import { Dashboard } from "./Dashboard";
 import { LoginScreen } from "./LoginScreen";
 
 export function F1App() {
+  const { pathname } = useLocation();
   const [session, setSession] = useState<Session | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [loggingOut, setLoggingOut] = useState(false);
@@ -45,6 +48,10 @@ export function F1App() {
       setSession(null);
       setLoggingOut(false);
     }
+  }
+
+  if (pathname === "/app/accept" || pathname === "/app/accept/") {
+    return <AcceptInvitation onAuthenticated={handleAuthenticated} />;
   }
 
   if (!session) {

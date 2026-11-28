@@ -301,3 +301,60 @@ export function updateCurriculumLabel(
     { method: "PATCH", json: { label }, csrf: true },
   );
 }
+
+export type InvitationRole = "director" | "teacher" | "supervisor" | "committee" | "curator";
+
+export interface Invitation {
+  id: string;
+  email: string;
+  role: string;
+  created_at: string;
+  expires_at: string;
+  accepted_at: string | null;
+}
+
+export interface CreateInvitationInput {
+  email: string;
+  role: InvitationRole;
+}
+
+export interface CreatedInvitation {
+  id: string;
+  email: string;
+  role: string;
+  expires_at: string;
+  token: string;
+}
+
+export interface AcceptInvitationInput {
+  token: string;
+  password: string;
+}
+
+export interface AcceptedInvitation {
+  tenant_id: string;
+  email: string;
+  roles: string[];
+}
+
+export function listInvitations(tenantId: string): Promise<Invitation[]> {
+  return request<Invitation[]>(`${tenantPath(tenantId)}/invitations`);
+}
+
+export function createInvitation(
+  tenantId: string,
+  input: CreateInvitationInput,
+): Promise<CreatedInvitation> {
+  return request<CreatedInvitation>(`${tenantPath(tenantId)}/invitations`, {
+    method: "POST",
+    json: input,
+    csrf: true,
+  });
+}
+
+export function acceptInvitation(input: AcceptInvitationInput): Promise<AcceptedInvitation> {
+  return request<AcceptedInvitation>("/auth/invitations/accept", {
+    method: "POST",
+    json: input,
+  });
+}

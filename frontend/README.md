@@ -72,10 +72,19 @@ navegadores, `http://localhost` es un contexto seguro, así que la cookie funcio
 | Nómina | Lista inscritos; previsualiza y confirma un CSV `nie,first_name,last_name` | Administración y docencia importan |
 | Adecuaciones | Edita tiempo extra (0–100 %) y lectura en voz alta | Administración y docencia del grupo |
 | Currículo | Lee versiones, unidades, objetivos e indicadores; administración puede cambiar la etiqueta | Lectura para cualquier miembro |
+| Invitaciones | Crea invitaciones y lista su estado; muestra el token una sola vez | Solo administración |
 
 La previsualización de nómina no escribe nada. La confirmación solo se habilita después de una
 previsualización válida y el mensaje de éxito aparece únicamente cuando la API responde 200. Un
 `422` muestra el sobre `{code, message}` y no declara éxito.
+
+Al crear una invitación, la UI muestra el token una sola vez y un enlace
+`/app/accept#token=…`. El token viaja en el fragmento de la URL, así que el navegador no lo envía
+al servidor al abrir el enlace. `/app/accept` es público: define una contraseña de al menos 12
+caracteres, acepta la invitación, intenta iniciar sesión y navega a `/app`. No guarda el token ni
+la contraseña en `localStorage`, `sessionStorage` ni IndexedDB. Si el inicio de sesión automático
+falla, la cuenta queda creada y la página ofrece el enlace al login. El rol `admin` no es
+invitable.
 
 El token CSRF vive solo en memoria: recargar la página vuelve al formulario de acceso. Un `401`
 con `invalid_session` limpia la sesión y regresa al login.
@@ -109,6 +118,12 @@ npm run test:smoke
 verificar login, pestañas, manejo de `401`/`422` y que el token CSRF no quede en
 `localStorage`/`sessionStorage`. No prueba la API real, las cookies ni la base de datos; para eso
 usá el recorrido manual con la API sembrada.
+
+`tests/f1-invitations.spec.ts` es también un contrato de UI con `page.route`: cubre la pestaña
+solo para administración, la creación con token mostrado una vez y enlace con hash, la ausencia
+del token en el almacenamiento del navegador, la aceptación con token y login, el sobre
+`{code, message}` para token inválido o vencido, la validación de 12 caracteres y la visita sin
+token. No prueba la API real, el vencimiento ni la base de datos.
 
 El humo usa el build de producción en loopback (puerto 4173). En Ubuntu, si faltan dependencias
 del sistema, consultá los requisitos de Playwright antes de instalarlas.

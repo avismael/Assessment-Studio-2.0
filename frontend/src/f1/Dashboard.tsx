@@ -6,6 +6,7 @@ import type { Group, Session, Subject } from "../api";
 import {
   canManageCurriculum,
   canManageGroups,
+  canManageInvitations,
   canReadAllGroups,
   roleLabel,
   tenantLabel,
@@ -14,17 +15,20 @@ import {
 import { AccommodationsPanel } from "./AccommodationsPanel";
 import { CurriculumPanel } from "./CurriculumPanel";
 import { GroupsPanel } from "./GroupsPanel";
+import { InvitationsPanel } from "./InvitationsPanel";
 import { RosterPanel } from "./RosterPanel";
 import { ApiErrorAlert } from "./shared";
 
-const tabs = [
+const baseTabs = [
   { id: "groups", label: "Grupos" },
   { id: "roster", label: "Nómina" },
   { id: "accommodations", label: "Adecuaciones" },
   { id: "curriculum", label: "Currículo" },
 ] as const;
 
-type TabId = (typeof tabs)[number]["id"];
+const invitationsTab = { id: "invitations", label: "Invitaciones" } as const;
+
+type TabId = (typeof baseTabs)[number]["id"] | "invitations";
 
 const roleBadges: Record<string, string> = {
   admin: "badge-primary",
@@ -53,6 +57,8 @@ export function Dashboard({
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
   const canManageGroupsHere = canManageGroups(session.roles);
+  const canManageInvitationsHere = canManageInvitations(session.roles);
+  const visibleTabs = canManageInvitationsHere ? [...baseTabs, invitationsTab] : baseTabs;
 
   useEffect(() => {
     let active = true;
@@ -90,7 +96,7 @@ export function Dashboard({
   }
 
   function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, index: number) {
-    const last = tabs.length - 1;
+    const last = visibleTabs.length - 1;
     let next: number | null = null;
     if (event.key === "ArrowRight") next = index === last ? 0 : index + 1;
     else if (event.key === "ArrowLeft") next = index === 0 ? last : index - 1;
@@ -98,7 +104,7 @@ export function Dashboard({
     else if (event.key === "End") next = last;
     if (next === null) return;
     event.preventDefault();
-    setActiveTab(tabs[next].id);
+    setActiveTab(visibleTabs[next].id);
     tabRefs.current[next]?.focus();
   }
 
@@ -150,7 +156,7 @@ export function Dashboard({
 
       <div className="space-y-6">
         <div role="tablist" aria-label="Secciones de la demo" className="tabs tabs-box flex-wrap">
-          {tabs.map((tab, index) => {
+          {visibleTabs.map((tab, index) => {
             const selected = tab.id === activeTab;
             return (
               <button
@@ -218,6 +224,9 @@ export function Dashboard({
               subjects={subjects}
               canEditLabel={canManageCurriculum(session.roles)}
             />
+          ) : null}
+          {activeTab === "invitations" && canManageInvitationsHere ? (
+            <InvitationsPanel tenantId={session.tenant_id} />
           ) : null}
         </div>
       </div>

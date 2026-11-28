@@ -1,4 +1,10 @@
-import type { Enrollment, Group, ImportStatus } from "./api";
+import type {
+  Enrollment,
+  Group,
+  ImportStatus,
+  Invitation,
+  InvitationRole,
+} from "./api";
 
 export const DEMO_TENANTS = [
   { id: "00000000-0000-4000-8000-000000000001", slug: "demo-north", label: "Demo Norte" },
@@ -28,6 +34,7 @@ const roleLabels: Record<string, string> = {
   director: "Dirección",
   supervisor: "Supervisión",
   committee: "Comité",
+  curator: "Curador",
 };
 
 export function roleLabel(role: string): string {
@@ -45,6 +52,18 @@ export function canManageCurriculum(roles: string[]): boolean {
 export function canReadAllGroups(roles: string[]): boolean {
   return roles.includes("admin") || roles.includes("director");
 }
+
+export function canManageInvitations(roles: string[]): boolean {
+  return roles.includes("admin");
+}
+
+export const INVITABLE_ROLES: ReadonlyArray<{ value: InvitationRole; label: string }> = [
+  { value: "teacher", label: "Docente" },
+  { value: "director", label: "Dirección" },
+  { value: "supervisor", label: "Supervisión" },
+  { value: "committee", label: "Comité" },
+  { value: "curator", label: "Curador" },
+];
 
 export function groupLabel(group: Group): string {
   return `${group.school_year} · ${group.grade}° ${group.section}`;
@@ -69,6 +88,23 @@ const importStatuses: Record<ImportStatus, ImportStatusLabel> = {
 
 export function importStatusLabel(status: ImportStatus): ImportStatusLabel {
   return importStatuses[status];
+}
+
+export function invitationStatus(
+  invitation: Pick<Invitation, "accepted_at" | "expires_at">,
+): ImportStatusLabel {
+  if (invitation.accepted_at) return { label: "Aceptada", badge: "badge-success" };
+  const expiresAt = new Date(invitation.expires_at).getTime();
+  if (Number.isFinite(expiresAt) && expiresAt <= Date.now()) {
+    return { label: "Vencida", badge: "badge-warning" };
+  }
+  return { label: "Pendiente", badge: "badge-info" };
+}
+
+export function formatInvitationDate(value: string): string {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return new Intl.DateTimeFormat("es-SV", { dateStyle: "medium" }).format(date);
 }
 
 export interface ErrorParts {
