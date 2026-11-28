@@ -12,7 +12,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 - S7: “T01, T13, tests de sesión y adecuaciones; dos tenants sintéticos aislados.” “tambien ten en cuenta que quiero ver el resultado y probar el desarrollo de cada fase.”
 
 ## Tasks
-- [ ] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL test. RED/GREEN obtained; independent verification pending. Risk: items 1 and 5 (migration and dependencies).
+- [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native receipt review unavailable. Risk: items 1 and 5 (migration and dependencies).
 - [ ] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. Risk: item 2 (security).
 - [ ] T3 · S3–S4 · inline: institutional and group flows, then transactional roster import. Risk: items 1 and 2 (persisted data and isolation).
 - [ ] T4 · S5–S6 · inline: validated accommodations and versioned curriculum. Risk: items 1 and 2 (persisted data and access).
@@ -27,3 +27,9 @@ F0 passed hosted CI and was merged locally without a new push. The scoped explor
 
 ### L3 — T1 self-verification
 With PostgreSQL 17.11, the migration test failed before the revision because only `alembic_version` existed. After the revision, it passed a schema round trip and checked unique identities, scoped memberships, foreign keys, and the session digest length. The actual Alembic CLI generated SQL and passed `upgrade head`, `current`, `downgrade base` and `upgrade head` in a disposable database. Ruff lint and format checks passed; the full backend suite passed (2 tests, no skips). The first revision does not implement login, authorization or tenant APIs.
+
+### L4 — T1 independent verification and commit
+Independent verification passed against `a007b9d`: offline locked install, PostgreSQL 17.11, no changes to the F0 health/OpenAPI responses, transactional rollback on failure, repeatable upgrade, and downgrade/re-upgrade. Added the verifier's CLI regression test and fixed the initial migration test to target revision `0001_identity` so later tables do not change its expected set. Parent Ruff lint/format and PostgreSQL suite then passed (3 tests, no skips). Commit `d405c4d`.
+
+### L5 — Native review unavailable
+The native committed assessment remained high and selector-bound preflight stopped with `immutable_review_transport_unsupported` before START. No candidate consent, authority, or receipt was created, and review mode was unchanged. Independent functional evidence is complete for T1 only. The next implementation unit is T2 (staff login, sessions, and tenant guards); F1 has no testable UI yet and has not been merged or pushed.
