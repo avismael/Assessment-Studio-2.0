@@ -45,6 +45,7 @@ def scenario():
                     "teacher2",
                     "director",
                     "supervisor",
+                    "committee",
                     "south_admin",
                 )
             }
@@ -54,6 +55,7 @@ def scenario():
                 "teacher2": "teacher2@example.test",
                 "director": "director@example.test",
                 "supervisor": "supervisor@example.test",
+                "committee": "committee@example.test",
                 "south_admin": "south@example.test",
             }
             conn.execute(
@@ -81,6 +83,7 @@ def scenario():
                 "teacher2": ("north", "teacher"),
                 "director": ("north", "director"),
                 "supervisor": ("north", "supervisor"),
+                "committee": ("north", "committee"),
                 "south_admin": ("south", "admin"),
             }
             for key, (tenant, role) in roles.items():
@@ -252,3 +255,163 @@ def test_group_scope_and_csrf_and_cross_tenant_isolation(scenario):
             )
         revoked = teacher.get(f"{north}/groups")
         assert revoked.status_code == 401
+
+
+def _digest(engine):
+    from hashlib import sha256
+
+    with engine.connect() as conn:
+        rows = conn.execute(
+            text(
+                "SELECT id, tenant_id, subject_id, owner_user_id, school_year, grade, section "
+                "FROM groups ORDER BY id"
+            )
+        ).all()
+        subjects = conn.execute(
+            text("SELECT id, tenant_id, code, name FROM subjects ORDER BY id")
+        ).all()
+    return sha256((repr(rows) + repr(subjects)).encode()).hexdigest()
+
+
+def test_cross_tenant_and_foreign_ids_are_indistinguishable(scenario):
+    from uuid import uuid4
+
+    app, ids, users, engine = scenario
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(admin, users["admin"], ids["north"])
+        north = f"{API}/tenants/{ids['north']}"
+        south = f"{API}/tenants/{ids['south']}"
+        admin.post(
+            f"{north}/subjects",
+            json={"code": "MATH", "name": "Math"},
+            headers=write_headers(csrf),
+        )
+        before = _digest(engine)
+        real = admin.get(f"{south}/subjects")
+        unknown = admin.get(f"{API}/tenants/{uuid4()}/subjects")
+        assert real.status_code == unknown.status_code == 404
+        assert (
+            real.json()
+            == unknown.json()
+            == {
+                "code": "tenant_not_found",
+                "message": "Institution not found",
+                "request_id": None,
+                "details": None,
+            }
+        )
+        foreign = admin.post(
+            f"{north}/groups",
+            json={
+                "subject_id": str(uuid4()),
+                "school_year": 2026,
+                "grade": "7",
+                "section": "A",
+            },
+            headers=write_headers(csrf),
+        )
+        assert foreign.status_code == 404
+        assert foreign.json()["code"] == "subject_not_found"
+        assert _digest(engine) == before
+
+
+def test_write_csrf_is_session_bound_and_origin_checked(scenario):
+    app, ids, users, _ = scenario
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin_csrf = login(admin, users["admin"], ids["north"])
+        teacher_csrf = login(teacher, users["teacher"], ids["north"])
+        body = {"code": "SCI", "name": "Science"}
+        path = f"{API}/tenants/{ids['north']}/subjects"
+
+        assert (
+            admin.post(path, json=body, headers={"X-CSRF-Token": admin_csrf}).json()[
+                "code"
+            ]
+            == "invalid_origin"
+        )
+        assert (
+            admin.post(
+                path,
+                json=body,
+                headers={"Origin": "https://evil.test", "X-CSRF-Token": admin_csrf},
+            ).json()["code"]
+            == "invalid_origin"
+        )
+        assert (
+            admin.post(path, json=body, headers={"Origin": ORIGIN}).json()["code"]
+            == "invalid_csrf"
+        )
+        crossed = teacher.post(path, json=body, headers=write_headers(admin_csrf))
+        assert crossed.status_code == 403
+        assert crossed.json()["code"] == "invalid_csrf"
+        denied = teacher.post(path, json=body, headers=write_headers(teacher_csrf))
+        assert denied.status_code == 403
+        assert denied.json()["code"] == "permission_denied"
+
+
+def test_role_matrix_and_committee_denial(scenario):
+    app, ids, users, _ = scenario
+    with ExitStack() as stack:
+        committee = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        supervisor = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        committee_csrf = login(committee, users["committee"], ids["north"])
+        supervisor_csrf = login(supervisor, users["supervisor"], ids["north"])
+        path = f"{API}/tenants/{ids['north']}/groups"
+        body = {
+            "subject_id": str(uuid4()),
+            "school_year": 2026,
+            "grade": "7",
+            "section": "A",
+        }
+        for client, csrf in (
+            (committee, committee_csrf),
+            (supervisor, supervisor_csrf),
+        ):
+            assert client.get(path).status_code == 403
+            denied = client.post(path, json=body, headers=write_headers(csrf))
+            assert denied.status_code == 403
+            assert denied.json()["code"] == "permission_denied"
+
+
+def test_revocation_is_tenant_bound(scenario):
+    from sqlalchemy import text as sql_text
+
+    app, ids, users, engine = scenario
+    with ExitStack() as stack:
+        client = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(client, users["teacher"], ids["north"])
+        with engine.begin() as conn:
+            conn.execute(
+                sql_text(
+                    "INSERT INTO memberships (id, tenant_id, user_id, role) "
+                    "VALUES (:id, :tenant, :user, 'teacher')"
+                ),
+                {"id": uuid4(), "tenant": ids["south"], "user": ids["teacher"]},
+            )
+        assert client.get(f"{API}/tenants/{ids['north']}/groups").status_code == 200
+        assert (
+            client.get(f"{API}/tenants/{ids['south']}/groups").json()["code"]
+            == "tenant_not_found"
+        )
+        with engine.begin() as conn:
+            conn.execute(
+                sql_text(
+                    "DELETE FROM memberships WHERE user_id = :user AND tenant_id = :tenant"
+                ),
+                {"user": ids["teacher"], "tenant": ids["north"]},
+            )
+        assert client.get(f"{API}/tenants/{ids['north']}/groups").status_code == 401
+        denied = client.post(
+            f"{API}/tenants/{ids['north']}/groups",
+            json={
+                "subject_id": str(uuid4()),
+                "school_year": 2026,
+                "grade": "7",
+                "section": "A",
+            },
+            headers=write_headers(csrf),
+        )
+        assert denied.status_code == 401

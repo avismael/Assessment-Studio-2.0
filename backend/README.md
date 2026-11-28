@@ -86,3 +86,10 @@ institución. Supervisor y comité no reciben acceso a grupos en F1 porque el
 modelo de asignación por recurso todavía no existe. Las invitaciones,
 membresías administradas, nóminas y la demo web siguen pendientes. Un grupo
 duplicado con la misma materia, año, grado y sección no está bloqueado aún.
+
+Limitaciones conocidas de este corte: el listado devuelve hasta 200 grupos sin
+paginación; un grupo creado por administrador queda a nombre de ese
+administrador hasta que exista asignación docente; retirar una membresía
+invalida el acceso en la siguiente solicitud, pero la administración de
+membresías aún no existe. Al implementarla, deberá revocar las sesiones
+explícitamente.
