@@ -757,6 +757,23 @@ export function formatDateTime(value: string | null | undefined): string {
   return dateTimeFormat.format(date);
 }
 
+const compactDateTimeFormat = new Intl.DateTimeFormat("es-SV", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+  hour12: false,
+});
+
+/** Compact numeric date for dense tables, e.g. `28/11/2026, 16:40`. */
+export function formatCompactDateTime(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return value;
+  return compactDateTimeFormat.format(date);
+}
+
 export function formatDuration(seconds: number): string {
   const hours = Math.floor(seconds / 3600);
   const minutes = Math.round((seconds % 3600) / 60);

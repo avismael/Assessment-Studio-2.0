@@ -48,4 +48,5 @@ p.label,
 span.label,
 legend.label {
   color: var(--color-base-content);
+  white-space: normal;
 }

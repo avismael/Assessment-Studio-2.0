@@ -460,7 +460,9 @@ test("question creation posts a per-type key and shows it only to the owner", as
     "aria-selected",
     "true",
   );
-  const questionRow = page.getByRole("row").filter({ hasText: "¿Cuánto es 2 + 3?" });
+  const questionRow = page
+    .getByRole("listitem")
+    .filter({ hasText: "¿Cuánto es 2 + 3?" });
   await expect(questionRow).toContainText("Selección simple");
   await expect(questionRow).toContainText("1.00");
 
@@ -649,10 +651,11 @@ test("manual pending then confirmed revision keeps the previous revision", async
     rationale: "Se confirmó contra la clave objetiva.",
   });
   await expect(page.getByText(/Revisión confirmada con 2.50 puntos/)).toBeVisible();
-  await expect(page.getByText("Revisión anterior (solo lectura)")).toBeVisible();
-  await expect(
-    page.getByRole("listitem").filter({ hasText: "pending · manual · sin puntos" }),
-  ).toBeVisible();
+  const previousRevision = page
+    .locator(".alert")
+    .filter({ hasText: "Revisión anterior (solo lectura)" });
+  await expect(previousRevision).toBeVisible();
+  await expect(previousRevision).toContainText("pending · manual · sin puntos");
 });
 
 test("audit shows an explanatory state and no request for teachers", async ({ page }) => {

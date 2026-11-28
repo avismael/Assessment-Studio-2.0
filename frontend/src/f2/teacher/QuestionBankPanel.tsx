@@ -281,7 +281,7 @@ export function QuestionBankPanel({
         </NoteAlert>
       ) : null}
 
-      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1.05fr)_minmax(0,1fr)]">
+      <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,0.95fr)]">
         <FormCard title="Nueva pregunta">
           {!writable ? (
             <NoteAlert>
@@ -431,46 +431,39 @@ export function QuestionBankPanel({
                   Todavía no hay preguntas con estos filtros. Creá la primera con el formulario.
                 </EmptyState>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="table">
-                    <caption className="sr-only">Preguntas del banco con sus versiones</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">Enunciado</th>
-                        <th scope="col">Tipo</th>
-                        <th scope="col">Puntos</th>
-                        <th scope="col">Versión</th>
-                        <th scope="col">Acciones</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {(questions ?? []).map((question) => (
-                        <tr key={question.id}>
-                          <td className="max-w-xs">
-                            <span className="line-clamp-2">{question.stem}</span>
-                            <span className="block text-xs text-base-content/60">
-                              {subjectName(question.subject_id)} · {bloomLabel(question.bloom)} ·{" "}
-                              dificultad {question.difficulty}/5
+                <ul aria-label="Preguntas del banco con sus versiones" className="space-y-3">
+                  {(questions ?? []).map((question) => (
+                    <li
+                      key={question.id}
+                      className="rounded-field border border-base-300 p-4"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="line-clamp-2 font-medium">{question.stem}</p>
+                          <p className="mt-1 text-sm text-base-content/70">
+                            {subjectName(question.subject_id)} · {bloomLabel(question.bloom)} ·
+                            dificultad {question.difficulty}/5
+                          </p>
+                          <p className="mt-2 flex flex-wrap gap-2 text-xs">
+                            <span className="badge badge-ghost">
+                              {questionTypeLabel(question.type)}
                             </span>
-                          </td>
-                          <td>{questionTypeLabel(question.type)}</td>
-                          <td>{question.points}</td>
-                          <td>{question.version}</td>
-                          <td>
-                            <button
-                              type="button"
-                              className="btn btn-sm min-h-11 motion-reduce:transition-none"
-                              onClick={() => void inspect(question)}
-                              aria-label={`Inspeccionar pregunta: ${question.stem.slice(0, 60)}`}
-                            >
-                              Inspeccionar
-                            </button>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
+                            <span className="badge badge-ghost">{question.points} pts</span>
+                            <span className="badge badge-ghost">versión {question.version}</span>
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-sm min-h-11 motion-reduce:transition-none"
+                          onClick={() => void inspect(question)}
+                          aria-label={`Inspeccionar pregunta: ${question.stem.slice(0, 60)}`}
+                        >
+                          Inspeccionar
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ul>
               )}
             </div>
           </section>

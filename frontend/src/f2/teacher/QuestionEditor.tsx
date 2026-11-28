@@ -80,36 +80,38 @@ function RowEditor({
           const textField = `${id}-${index}-text`;
           return (
             <li key={`${prefix}-${index}`} className="rounded-field border border-base-300 p-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-                <div className="w-full sm:w-36">
-                  <label htmlFor={idField} className="sr-only">
-                    {legend}: identificador del elemento {index + 1}
-                  </label>
-                  <input
-                    id={idField}
-                    className="input min-h-11 w-full font-mono text-sm"
-                    value={row.id}
-                    maxLength={32}
-                    spellCheck={false}
-                    autoComplete="off"
-                    placeholder="ID"
-                    onChange={(event) => update(index, { id: event.target.value })}
-                  />
+              <div className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-[8rem_minmax(0,1fr)]">
+                  <div>
+                    <label htmlFor={idField} className="sr-only">
+                      {legend}: identificador del elemento {index + 1}
+                    </label>
+                    <input
+                      id={idField}
+                      className="input min-h-11 w-full font-mono text-sm"
+                      value={row.id}
+                      maxLength={32}
+                      spellCheck={false}
+                      autoComplete="off"
+                      placeholder="ID"
+                      onChange={(event) => update(index, { id: event.target.value })}
+                    />
+                  </div>
+                  <div className="min-w-0">
+                    <label htmlFor={textField} className="sr-only">
+                      {legend}: texto del elemento {index + 1}
+                    </label>
+                    <input
+                      id={textField}
+                      className="input min-h-11 w-full"
+                      value={row.text}
+                      maxLength={500}
+                      placeholder="Texto de la opción"
+                      onChange={(event) => update(index, { text: event.target.value })}
+                    />
+                  </div>
                 </div>
-                <div className="min-w-0 flex-1">
-                  <label htmlFor={textField} className="sr-only">
-                    {legend}: texto del elemento {index + 1}
-                  </label>
-                  <input
-                    id={textField}
-                    className="input min-h-11 w-full"
-                    value={row.text}
-                    maxLength={500}
-                    placeholder="Texto visible para el estudiante"
-                    onChange={(event) => update(index, { text: event.target.value })}
-                  />
-                </div>
-                <div className="flex gap-2">
+                <div className="flex flex-wrap justify-end gap-2">
                   {reorder ? (
                     <>
                       <button
@@ -319,7 +321,7 @@ export function QuestionEditor({
           </p>
         </div>
 
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-4 sm:grid-cols-3">
           <div>
             <label htmlFor={`${id}-points`} className="label">
               Puntos
@@ -367,7 +369,7 @@ export function QuestionEditor({
               ))}
             </select>
           </div>
-          <div>
+          <div className="sm:col-span-3">
             <label htmlFor={`${id}-tags`} className="label">
               Etiquetas
             </label>

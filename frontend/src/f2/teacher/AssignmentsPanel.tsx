@@ -12,7 +12,7 @@ import type { FormEvent } from "react";
 import {
   canWrite,
   createAssignment,
-  formatDateTime,
+  formatCompactDateTime,
   formatDuration,
   listAssignments,
   listAssessments,
@@ -470,10 +470,10 @@ export function AssignmentsPanel({ tenantId, roles }: { tenantId: string; roles:
                       </td>
                       <td>{groupName(assignment.group_id)}</td>
                       <td className="font-mono">{assignment.code}</td>
-                      <td>
-                        <span className="block">{formatDateTime(assignment.starts_at)}</span>
+                      <td className="whitespace-nowrap">
+                        <span className="block">{formatCompactDateTime(assignment.starts_at)}</span>
                         <span className="block text-xs text-base-content/60">
-                          hasta {formatDateTime(assignment.ends_at)}
+                          hasta {formatCompactDateTime(assignment.ends_at)}
                         </span>
                       </td>
                       <td>{formatDuration(assignment.duration_seconds)}</td>
