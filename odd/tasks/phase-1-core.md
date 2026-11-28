@@ -15,10 +15,10 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
 - [x] T3 · S3–S4 · inline: group/subject migration and API verified; roster CSV preview/confirm implemented and independently verified. Risk: items 1 and 2 (persisted data and isolation).
-- [x] T4 · S5–S6 · inline: accommodations verified and hardened; versioned, editable curriculum implemented; full backend suite 47 tests; independent recheck of curriculum edits passed. Risk: items 1 and 2 (persisted data and access).
-- [ ] T5 · S7 · inline: CI with PostgreSQL and synthetic demo verified (9/9 Chromium and 9/9 Firefox, plus real API E2E). Hosted CI remains pending. Risk: item 5 (environment and CI).
-- [ ] T6 · S3 · delegated: platform tenant CLI and tenant-scoped staff invitations with one-time hashed token, expiry, acceptance and tests. Risk: items 1 and 2 (persisted data, credentials and isolation).
-- [ ] T7 · S7 · inline: Dockerfiles, Compose with PostgreSQL/API/frontend and a one-shot migration job; reproducible local startup. Risk: item 5 (environment).
+- [x] T4 · S5–S6 · inline: accommodations verified and hardened; versioned, editable curriculum implemented; full backend suite 47 tests at that point; independent recheck of curriculum edits passed; native review of the new commits is unavailable in this runtime. Risk: items 1 and 2 (persisted data and access).
+- [x] T5 · S7 · inline: CI with PostgreSQL and synthetic demo verified (15/15 Chromium and 15/15 Firefox, plus real API E2E). Hosted CI is tracked in T8. Risk: item 5 (environment and CI).
+- [x] T6 · S3 · delegated: platform tenant CLI and tenant-scoped staff invitations with one-time hashed token, expiry, acceptance and tests; independently verified. Risk: items 1 and 2 (persisted data, credentials and isolation).
+- [x] T7 · S7 · inline: Dockerfiles and Compose with PostgreSQL/API/frontend and a one-shot migration job; built, started and exercised end to end. Risk: item 5 (environment).
 - [ ] T8 · S7 · inline: push the phase branch for hosted CI after authorization, verify the run, then merge F1 locally into main. Risk: item 5 (delivery).
 
 ## Log
@@ -84,3 +84,10 @@ The delegated frontend worker added `/app` with a memory-only CSRF session, tena
 
 ### L20 — F1 completion decision
 The user confirmed the demo login and chose to complete F1 rather than defer its gaps. Added ADR-010: platform tenant creation via a one-command operator CLI, tenant-scoped invitations with a one-time hashed token, seven-day expiry, no email in F1, and no invitation of the `admin` role. Split the remaining work into T6 (invitations/tenant CLI), T7 (Compose) and T8 (hosted CI and local phase merge). The demo remains running for inspection.
+
+### L21 — T6/T7 completion and final F1 evidence
+T6 added migration 0007, tenant-scoped invitations, public acceptance and the operator tenant CLI. Independent verification passed 127 API, 21 migration and 49 CLI probes with no blockers. Two advisories were fixed: acceptance now sets a password for an existing active user whose hash is NULL, and an expired pending invitation is replaced on re-invite instead of blocking the same role. The backend suite passed 74 tests on disposable PostgreSQL 17; the session/tenant/acceptance and no-session invariants were rechecked.
+
+T7 added backend and frontend Dockerfiles, an Nginx `/api` proxy, and Compose with PostgreSQL, a one-shot Alembic job, API, web and the `demo` seed profile. `docker compose config` passed; images built; `docker compose up` started healthy db/api/web; login through `http://localhost:8080` returned 200; the full admin-invite → hash-link accept → auto-login flow passed against Compose; the stack and volume were then removed.
+
+UI invitations added an admin-only tab with one-time token and hash link, plus `/app/accept` with 12-character validation, auto-login and no persisted token/password. Playwright passed 15/15 Chromium and 15/15 Firefox, including the 360px dark-theme F1 check. A real local invite E2E passed with a newly created teacher. T8 remains: push authorization, hosted CI evidence and the local phase merge; no push or merge has occurred.

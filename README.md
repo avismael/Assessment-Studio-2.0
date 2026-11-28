@@ -2,7 +2,7 @@
 
 Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación, temas y salud. La vista previa F1 añade sesiones de personal, instituciones aisladas, grupos, nómina CSV, adecuaciones y un catálogo curricular versionado, siempre con datos sintéticos.
 
-F1 sigue en desarrollo: faltan invitaciones/membresías, Compose y cerrar su puerta de aceptación. La demo no es producción y no autoriza datos reales.
+F1 está en validación final: demo, invitaciones y Compose están verificados. Faltan la ejecución hospedada de CI y el merge local de la fase. La demo no es producción y no autoriza datos reales.
 
 ## Ejecutar F0
 
@@ -25,6 +25,10 @@ cd backend && uv sync --locked && uv run --locked uvicorn app.main:app --host 12
 ## Probar la vista previa F1
 
 Seguí la [ruta rápida de la demo](frontend/README.md#ruta-rápida-demo-f1-con-una-base-descartable): PostgreSQL 17 descartable, `alembic upgrade head`, `scripts/seed_demo.py`, API con `AUTH_ORIGIN=http://localhost:5173` y Vite. Abrí **http://localhost:5173/app** y usá la contraseña aleatoria que imprime el seed. La [vista de API](backend/README.md#probar-f1-con-datos-sintéticos) sigue disponible en `/docs`.
+
+Alternativa con Compose: copiá `.env.example` a `.env`, completá `POSTGRES_PASSWORD`, ejecutá `docker compose up --build -d` y `docker compose --profile demo logs seed`; abrí **http://localhost:8080/app**. La base no publica puertos y la migración corre una sola vez. Ver [infraestructura](infrastructure/README.md).
+
+La cuenta `admin@demo.test` ve la pestaña **Invitaciones**: crea un enlace de un solo uso y la persona invitada define su contraseña en `/app/accept#token=…`. El token no se envía al servidor al abrir el enlace.
 
 No uses datos reales. La vista previa no despliega ni publica nada.
 
