@@ -16,6 +16,7 @@
 - F1: demo web `/app` con login, grupos, nómina, adecuaciones y currículo; verificada contra la API real y con pruebas Playwright.
 - F1: invitaciones de personal con token de un solo uso, aceptación y auto-login; alta institucional por CLI de operador.
 - F1: Compose con PostgreSQL, migración, API y web Nginx, y semilla sintética por perfil `demo`.
+- F1 completada: CI hospedada verde y merge local a `main` en `9becaa1`. `main` remoto no se publicó.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.

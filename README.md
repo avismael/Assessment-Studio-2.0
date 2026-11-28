@@ -2,7 +2,7 @@
 
 Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación, temas y salud. La vista previa F1 añade sesiones de personal, instituciones aisladas, grupos, nómina CSV, adecuaciones y un catálogo curricular versionado, siempre con datos sintéticos.
 
-F1 está en validación final: demo, invitaciones y Compose están verificados. Faltan la ejecución hospedada de CI y el merge local de la fase. La demo no es producción y no autoriza datos reales.
+F1 está completada y mergeada localmente en `main`: demo, invitaciones y Compose verificados, con CI hospedada verde. `main` remoto sigue en F0; no se publicó en este cierre. La demo no es producción y no autoriza datos reales.
 
 ## Ejecutar F0
 

@@ -19,7 +19,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 - [x] T5 · S7 · inline: CI with PostgreSQL and synthetic demo verified (15/15 Chromium and 15/15 Firefox, plus real API E2E). Hosted CI is tracked in T8. Risk: item 5 (environment and CI).
 - [x] T6 · S3 · delegated: platform tenant CLI and tenant-scoped staff invitations with one-time hashed token, expiry, acceptance and tests; independently verified. Risk: items 1 and 2 (persisted data, credentials and isolation).
 - [x] T7 · S7 · inline: Dockerfiles and Compose with PostgreSQL/API/frontend and a one-shot migration job; built, started and exercised end to end. Risk: item 5 (environment).
-- [ ] T8 · S7 · inline: push the phase branch for hosted CI after authorization, verify the run, then merge F1 locally into main. Risk: item 5 (delivery).
+- [x] T8 · S7 · inline: pushed the phase branch, hosted [CI run 46180722322](https://github.com/avismael/Assessment-Studio-2.0/actions/runs/46180722322) passed backend and frontend, then merged locally into `main` (`9becaa1`). Remote `main` was not pushed. Risk: item 5 (delivery).
 
 ## Log
 ### L1 — User request
@@ -91,3 +91,6 @@ T6 added migration 0007, tenant-scoped invitations, public acceptance and the op
 T7 added backend and frontend Dockerfiles, an Nginx `/api` proxy, and Compose with PostgreSQL, a one-shot Alembic job, API, web and the `demo` seed profile. `docker compose config` passed; images built; `docker compose up` started healthy db/api/web; login through `http://localhost:8080` returned 200; the full admin-invite → hash-link accept → auto-login flow passed against Compose; the stack and volume were then removed.
 
 UI invitations added an admin-only tab with one-time token and hash link, plus `/app/accept` with 12-character validation, auto-login and no persisted token/password. Playwright passed 15/15 Chromium and 15/15 Firefox, including the 360px dark-theme F1 check. A real local invite E2E passed with a newly created teacher. T8 remains: push authorization, hosted CI evidence and the local phase merge; no push or merge has occurred.
+
+### L22 — F1 acceptance and merge
+The user tested the demo and confirmed access. After explicit push authorization, `feat/phase-1-core` was published and hosted CI run 46180722322 completed successfully for head `5c7c332`; both backend and frontend jobs passed. The phase branch was merged locally into `main` with `--no-ff` as `9becaa1`; remote `main` was not published, per the user's choice. The local demo remains at `http://localhost:5173/app` with synthetic data. Native review of the new commits remains unavailable in this runtime; independent verification, local suites, real API E2E, Compose E2E and hosted CI are the acceptance evidence.
