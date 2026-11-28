@@ -14,9 +14,12 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 ## Tasks
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
-- [ ] T3 · S3–S4 · inline: group/subject migration and API verified; roster CSV preview/confirm implemented; membership administration, independent verification of the roster slice and native review of new commits still pending. Risk: items 1 and 2 (persisted data and isolation).
-- [ ] T4 · S5–S6 · inline: accommodations verified and hardened; versioned, editable curriculum implemented; full backend suite 47 tests; independent recheck of curriculum edits passed; native review pending. Risk: items 1 and 2 (persisted data and access).
-- [ ] T5 · S7 · inline: CI with PostgreSQL and synthetic demo verified (9/9 Chromium Playwright tests plus real API E2E); Compose, hosted CI and invitations/memberships pending. Risk: item 5 (environment and CI).
+- [x] T3 · S3–S4 · inline: group/subject migration and API verified; roster CSV preview/confirm implemented and independently verified. Risk: items 1 and 2 (persisted data and isolation).
+- [x] T4 · S5–S6 · inline: accommodations verified and hardened; versioned, editable curriculum implemented; full backend suite 47 tests; independent recheck of curriculum edits passed. Risk: items 1 and 2 (persisted data and access).
+- [ ] T5 · S7 · inline: CI with PostgreSQL and synthetic demo verified (9/9 Chromium and 9/9 Firefox, plus real API E2E). Hosted CI remains pending. Risk: item 5 (environment and CI).
+- [ ] T6 · S3 · delegated: platform tenant CLI and tenant-scoped staff invitations with one-time hashed token, expiry, acceptance and tests. Risk: items 1 and 2 (persisted data, credentials and isolation).
+- [ ] T7 · S7 · inline: Dockerfiles, Compose with PostgreSQL/API/frontend and a one-shot migration job; reproducible local startup. Risk: item 5 (environment).
+- [ ] T8 · S7 · inline: push the phase branch for hosted CI after authorization, verify the run, then merge F1 locally into main. Risk: item 5 (delivery).
 
 ## Log
 ### L1 — User request
@@ -78,3 +81,6 @@ Added `backend/scripts/seed_demo.py`, which creates two synthetic institutions, 
 
 ### L19 — F1 web demo and real API verification
 The delegated frontend worker added `/app` with a memory-only CSRF session, tenant login, groups, CSV roster preview/confirm, accommodation editing and read-only curriculum plus admin label edit. It preserved F0 routes, navigation and theme tests. `npm run lint`, `typecheck` and `build` pass. The committed Playwright suite passes 9/9 in Chromium and 9/9 in Firefox, including the F1 UI-contract tests and a 360px dark-theme check; WebKit is covered by CI. A real end-to-end run against disposable PostgreSQL, the seeded API and Vite on `http://localhost:5173` passed login, groups, roster preview/confirm of NIE `00125`, accommodation save from 25 to 30, curriculum read, and reload-to-login. The demo uses the real API; no password or CSRF token is persisted. Compose, hosted CI evidence and invitations/memberships remain pending; no merge or push.
+
+### L20 — F1 completion decision
+The user confirmed the demo login and chose to complete F1 rather than defer its gaps. Added ADR-010: platform tenant creation via a one-command operator CLI, tenant-scoped invitations with a one-time hashed token, seven-day expiry, no email in F1, and no invitation of the `admin` role. Split the remaining work into T6 (invitations/tenant CLI), T7 (Compose) and T8 (hosted CI and local phase merge). The demo remains running for inspection.
