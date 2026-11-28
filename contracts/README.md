@@ -1,0 +1,2 @@
+# Contratos de arranque
+`openapi.yaml` usa sintaxis JSON válida en YAML 1.2. Es subconjunto deliberado, no API completa ni generada desde servidor. Los esquemas JSON son envelopes iniciales: el backend debe añadir discriminación por tipo, invariantes de clave, puntos, IDs, rúbrica y límites. Nunca serializar el schema de candidato con answer_key al estudiante. F0/F2 validan contratos y completan operaciones; compatibilidad por versión.

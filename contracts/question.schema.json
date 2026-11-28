@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "QuestionCandidate",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "type",
+    "stem",
+    "points",
+    "body",
+    "answer_key"
+  ],
+  "properties": {
+    "type": {
+      "enum": [
+        "single",
+        "multiple",
+        "true_false",
+        "short",
+        "numeric",
+        "fill",
+        "match",
+        "order",
+        "open",
+        "whiteboard",
+        "illustrated",
+        "listening"
+      ]
+    },
+    "stem": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 10000
+    },
+    "points": {
+      "type": "number",
+      "exclusiveMinimum": 0
+    },
+    "body": {
+      "type": "object"
+    },
+    "answer_key": {
+      "type": [
+        "object",
+        "null"
+      ]
+    },
+    "rubric": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "description",
+          "max_points"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "max_points": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "additionalProperties": false
+      }
+    },
+    "bloom": {
+      "enum": [
+        "remember",
+        "understand",
+        "apply",
+        "analyze",
+        "evaluate",
+        "create"
+      ]
+    },
+    "difficulty": {
+      "enum": [
+        "easy",
+        "medium",
+        "hard"
+      ]
+    },
+    "indicator_ref": {
+      "type": [
+        "string",
+        "null"
+      ]
+    }
+  }
+}
