@@ -1,7 +1,9 @@
 from os import environ
 from pathlib import Path
+from unittest.mock import Mock
 from uuid import uuid4
 
+import psycopg
 import pytest
 from alembic import command
 from alembic.config import Config
@@ -74,6 +76,52 @@ def login(client, ids, **overrides):
     return client.post(
         f"{AUTH}/login", json=payload | overrides, headers={"Origin": ORIGIN}
     )
+
+
+@pytest.mark.parametrize(
+    ("database_url", "driver_expected"),
+    [
+        ("postgresql://localhost/staff", False),
+        ("not-a-database-url", False),
+        ("postgresql+psycopg://localhost:oops/staff", False),
+        ("postgresql+psycopg://localhost:5432/staff", True),
+    ],
+)
+def test_staff_database_configuration_does_not_disable_health(
+    monkeypatch, database_url, driver_expected
+):
+    from app.auth import store
+    from app.main import create_app
+
+    monkeypatch.setenv("DATABASE_URL", database_url)
+    connect = Mock(side_effect=psycopg.OperationalError("synthetic driver detail"))
+    write = Mock(wraps=store.consume_login_attempt)
+    monkeypatch.setattr(psycopg, "connect", connect)
+    monkeypatch.setattr(store, "consume_login_attempt", write)
+    with TestClient(create_app(auth_origin=ORIGIN), base_url=ORIGIN) as client:
+        health = client.get("/health")
+        connect.assert_not_called()
+        result = login(client, {"north": uuid4()})
+
+    if driver_expected:
+        assert connect.call_count == 1
+        assert connect.call_args.kwargs["dbname"] == "staff"
+        assert connect.call_args.kwargs["port"] == 5432
+    else:
+        connect.assert_not_called()
+        write.assert_not_called()
+    assert health.status_code == 200
+    assert health.headers["Content-Type"] == "application/json"
+    assert health.content == b'{"status":"ok"}'
+    assert result.status_code == 503
+    assert result.headers["Cache-Control"] == "no-store"
+    assert "Set-Cookie" not in result.headers
+    assert result.json() == {
+        "code": "staff_unavailable",
+        "message": "Staff authentication unavailable",
+        "request_id": None,
+        "details": None,
+    }
 
 
 def test_login_errors_are_generic_and_rate_limited(staff):

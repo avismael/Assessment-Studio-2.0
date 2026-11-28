@@ -33,6 +33,10 @@ membresía sintéticas ya provisionadas. Ejecutá `alembic upgrade head` con
 `DATABASE_URL` y configurá `AUTH_ORIGIN` con el origen HTTPS exacto que sirve
 la aplicación (sin barra final). No desactives la cookie Secure para una demo.
 
+Si la URL no se puede interpretar o no usa `postgresql+psycopg`, `/health`
+sigue disponible como señal de vida del proceso. Las operaciones de personal
+que necesitan la base devuelven `503 staff_unavailable` sin publicar la URL.
+
 | Ruta bajo `/api/v1` | Contrato |
 |---|---|
 | `POST /auth/login` | JSON con `email`, `password`, `tenant_id`; encabezado `Origin`. Devuelve sesión y cookie segura. |

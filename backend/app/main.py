@@ -11,24 +11,30 @@ from app.auth.domain import fresh_token, hash_password
 from app.health import router as health_router
 
 
+def configured_staff_engine(configured_url: str | None) -> Engine | None:
+    if not configured_url:
+        return None
+    try:
+        url = make_url(configured_url)
+        if url.drivername == "postgresql+psycopg":
+            return create_engine(url, pool_pre_ping=True, hide_parameters=True)
+    except ArgumentError, ValueError:
+        pass
+    # An invalid staff configuration must not prevent process liveness.
+    return None
+
+
 def create_app(
     *, auth_engine: Engine | None = None, auth_origin: str | None = None
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
-        owned_engine = None
-        configured_url = environ.get("DATABASE_URL")
+        owned_engine = (
+            configured_staff_engine(environ.get("DATABASE_URL"))
+            if auth_engine is None
+            else None
+        )
         try:
-            if auth_engine is None and configured_url:
-                try:
-                    url = make_url(configured_url)
-                except ArgumentError:
-                    raise RuntimeError("Invalid staff database configuration") from None
-                if url.drivername != "postgresql+psycopg":
-                    raise RuntimeError("Staff database requires postgresql+psycopg")
-                owned_engine = create_engine(
-                    url, pool_pre_ping=True, hide_parameters=True
-                )
             app.state.auth_engine = (
                 auth_engine if auth_engine is not None else owned_engine
             )
