@@ -7,7 +7,7 @@ F2 necesita un recorrido completo de evaluación sin cámara, IA ni datos person
 ## Acceso
 
 - El código de asignación identifica una evaluación y su ventana; no autentica por sí solo.
-- Cada inscripción recibe un **PIN individual aleatorio** (32 bytes URL-safe) generado por el docente o al asignar el grupo. La base guarda solo su digest SHA-256; el docente puede regenerarlo y verlo una vez. El NIE nunca es secreto.
+- Cada inscripción recibe un **PIN individual aleatorio de 12 caracteres URL-safe (≥72 bits)** generado por el docente o al asignar el grupo. La base guarda solo su digest SHA-256; el docente puede regenerarlo y verlo una vez, y rotarlo invalida las sesiones de acceso emitidas. El NIE nunca es secreto. El límite de intentos por origen y la rotación compensan la menor longitud frente a un token de 32 bytes.
 - El estudiante envía código de asignación, NIE y PIN. El servidor valida membresía, inscripción al grupo, ventana, intentos y vigencia del PIN. Un PIN o NIE inválido devuelve el mismo error genérico.
 - Una sesión de intento separada, revocable y ligada al intento se emite como cookie `__Host-student_session` HttpOnly/Secure/SameSite con token opaco hasheado en la base. No se reutiliza la sesión de personal. El estudiante solo puede operar su intento.
 - La prueba de equipo es del cliente y no concede acceso; el servidor no confía en ella.
