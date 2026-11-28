@@ -250,6 +250,44 @@ Las claves y los enunciados no se registran en logs. Con PostgreSQL 17
 descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_questions_migration.py tests/test_questions_api.py tests/test_question_types.py`.
 
+## Evaluaciones y asignaciones · F2 T2
+
+La revisión `0009_assessments` añade `assessments`, `exam_versions`,
+`version_items` y `assignments`. Un examen pertenece a una materia y a un
+docente; cada versión congela un snapshot de ítems, blueprint y política de
+retroalimentación al publicarse. Publicar no modifica intentos ni versiones
+anteriores, y una versión publicada no se puede editar ni borrar por SQL: dos
+triggers rechazan `UPDATE`/`DELETE` de la versión y cualquier cambio en sus
+ítems. Las claves foráneas compuestas impiden mezclar instituciones.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /assessments` | Docente autor. `404 subject_not_found` si la materia es de otra institución. |
+| `GET /assessments` | Docente ve las propias; administrador y dirección, todas. Incluye última versión y estado. |
+| `POST /assessments/{id}/versions` | Docente propietario; crea el siguiente borrador. Otro docente recibe `404`. |
+| `POST /assessments/{id}/versions/{n}/publish` | Docente propietario. Repetir publicación devuelve `409 already_published`. |
+| `GET /assessments/{id}/versions/{n}` | Docente propietario, administrador y dirección. Nunca incluye `answer_key`. |
+| `POST /assignments` | Docente propietario del grupo y del examen; la versión debe estar publicada. |
+| `GET /assignments` | Docente ve los de sus grupos; administrador y dirección, todos. |
+| `GET /assignments/{id}` | Mismo alcance que el listado. No existe acceso estudiantil en T2. |
+
+Una versión recibe `items` con al menos un elemento, posiciones únicas y
+contiguas desde 0, sin repetir versión de pregunta, y `max_points` con dos
+decimales, mayor que 0 y menor o igual a los puntos de la pregunta referenciada.
+`blueprint` admite solo `instructions` (1–2000); `feedback_policy` exige
+`show_score` booleano y opcionalmente `show_keys` (por defecto `false`). Una
+asignación exige `starts_at` con zona horaria, `starts_at < ends_at`, duración
+de 60 a 86400 segundos que no exceda la ventana, 1–10 intentos y `policy`
+exacta con `order` (`fixed`/`random`) y `feedback` (`score`/`none`). El servidor
+genera un código de 8 caracteres `A-Z0-9` único por institución.
+
+Errores: `404` para otra institución, recurso invisible o docente no
+propietario; `422` para validación; `409` al republicar. Las escrituras exigen
+`Origin` exacto y `X-CSRF-Token`. `points` y `max_points` viajan como cadenas
+decimales exactas. Los listados y la vista previa nunca exponen claves de
+respuesta. Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_assessments_migration.py tests/test_assessments_api.py`.
+
 ## Probar F1 con datos sintéticos
 
 Usá una base descartable, nunca una con datos reales. Después de
