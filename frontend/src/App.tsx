@@ -3,6 +3,7 @@ import { Link, NavLink, Route, Routes, matchPath, useLocation } from "react-rout
 
 import { applyTheme } from "./theme";
 import type { Theme } from "./theme";
+import { F1App } from "./f1/F1App";
 
 const workflow = ["Preparar el instrumento", "Aplicar la evaluación", "Revisar los resultados"];
 
@@ -65,7 +66,9 @@ export function App({ initialTheme }: { initialTheme: Theme }) {
       ? ""
       : matchPath("/guia", pathname)
         ? "Guía de la base | "
-        : "Página no encontrada | ";
+        : matchPath("/app", pathname)
+          ? "Demo F1 | "
+          : "Página no encontrada | ";
     document.title = `${title}Assessment Studio 2.0`;
     if (previousPath.current !== pathname) {
       previousPath.current = pathname;
@@ -93,6 +96,7 @@ export function App({ initialTheme }: { initialTheme: Theme }) {
           <nav aria-label="Principal" className="flex flex-wrap items-center gap-2">
             <NavLink to="/" end className={navClass}>Inicio</NavLink>
             <NavLink to="/guia" className={navClass}>Guía</NavLink>
+            <NavLink to="/app" end className={navClass}>Demo F1</NavLink>
           </nav>
           <button type="button" aria-pressed={dark} onClick={toggleTheme}
             className="btn btn-outline min-h-11 motion-reduce:transition-none">
@@ -105,6 +109,7 @@ export function App({ initialTheme }: { initialTheme: Theme }) {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/guia" element={<Guide />} />
+          <Route path="/app" element={<F1App />} />
           <Route path="*" element={
             <section>
               <h1 className="text-4xl font-bold">Página no encontrada</h1>
