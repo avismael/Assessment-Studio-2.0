@@ -17,6 +17,10 @@
 - F1: invitaciones de personal con token de un solo uso, aceptación y auto-login; alta institucional por CLI de operador.
 - F1: Compose con PostgreSQL, migración, API y web Nginx, y semilla sintética por perfil `demo`.
 - F1 completada: CI hospedada verde y merge local a `main` en `9becaa1`. `main` remoto no se publicó.
+- F2: banco de preguntas con ocho tipos objetivos, versiones inmutables y claves de respuesta privadas del docente.
+- F2: evaluaciones con publicación versionada inmutable, vista previa sin claves, asignaciones con ventana, duración, intentos y política.
+- F2: acceso estudiantil con PIN por inscripción hasheado, sesión de intento separada del personal, plazo de servidor con adecuación, autoguardado con revisión, entrega idempotente por intento y recibo sin claves.
+- F2: migración `0010_attempts` y pruebas de concurrencia, acceso y migración verificadas de forma independiente; **227 pruebas backend**.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
