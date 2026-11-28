@@ -1152,3 +1152,153 @@ def test_admin_and_director_summaries_never_expose_answers(scenario) -> None:
                 assert "answer_key" not in preview.text
                 assert "correct" not in preview.text
         assert [row["id"] for row in teacher.get(path).json()] == [own["id"]]
+
+
+def test_teacher_reuses_colleague_question_without_key_leak(scenario) -> None:
+    app, ids, emails, _ = scenario
+    with (
+        TestClient(app, base_url=ORIGIN) as teacher,
+        TestClient(app, base_url=ORIGIN) as teacher2,
+    ):
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        csrf2 = login(teacher2, emails["teacher2"], ids["north"])
+        shared = make_question(
+            teacher, csrf, ids["north"], ids["math"], "2.50", "Shared stem"
+        )
+        own = create_assessment(
+            teacher2, csrf2, ids["north"], ids["science"], "Shared question"
+        )
+        created = create_version(
+            teacher2,
+            csrf2,
+            ids["north"],
+            own["id"],
+            [
+                {
+                    "question_version_id": shared["version_id"],
+                    "position": 0,
+                    "max_points": "2.50",
+                }
+            ],
+        )
+        assert created["items"][0]["stem"] == "Shared stem"
+        assert "answer_key" not in str(created) and "correct" not in str(created)
+
+
+def test_assignment_boundaries_and_cross_tenant_version(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with TestClient(app, base_url=ORIGIN) as teacher:
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        question = make_question(teacher, csrf, ids["north"], ids["math"])
+        assessment = create_assessment(teacher, csrf, ids["north"], ids["math"])
+        create_version(
+            teacher,
+            csrf,
+            ids["north"],
+            assessment["id"],
+            [
+                {
+                    "question_version_id": question["version_id"],
+                    "position": 0,
+                    "max_points": "2.50",
+                }
+            ],
+        )
+        assert (
+            publish(teacher, csrf, ids["north"], assessment["id"], 1).status_code == 200
+        )
+        with engine.connect() as conn:
+            exam_version_id = conn.execute(
+                text(
+                    "SELECT id FROM exam_versions "
+                    "WHERE assessment_id = :assessment AND version = 1"
+                ),
+                {"assessment": assessment["id"]},
+            ).scalar_one()
+
+        start = datetime.now(timezone.utc) + timedelta(days=1)
+        for duration, attempts, span in (
+            (60, 1, timedelta(hours=1)),
+            (86400, 10, timedelta(days=1)),
+        ):
+            response = teacher.post(
+                assignments(ids["north"]),
+                json={
+                    "group_id": str(ids["group_teacher"]),
+                    "exam_version_id": str(exam_version_id),
+                    "starts_at": start.isoformat(),
+                    "ends_at": (start + span).isoformat(),
+                    "duration_seconds": duration,
+                    "max_attempts": attempts,
+                    "policy": {"order": "random", "feedback": "none"},
+                },
+                headers=headers(csrf),
+            )
+            assert response.status_code == 201, response.text
+
+        south_assessment, south_version = uuid4(), uuid4()
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO assessments "
+                    "(id, tenant_id, subject_id, owner_user_id, name) "
+                    "VALUES (:id, :tenant, :subject, :owner, 'South')"
+                ),
+                {
+                    "id": south_assessment,
+                    "tenant": ids["south"],
+                    "subject": ids["math_south"],
+                    "owner": ids["south_admin"],
+                },
+            )
+            conn.execute(
+                text(
+                    "INSERT INTO exam_versions "
+                    "(id, tenant_id, assessment_id, version, status, blueprint, "
+                    "feedback_policy, published_at) "
+                    "VALUES (:id, :tenant, :assessment, 1, 'published', '{}', '{}', now())"
+                ),
+                {
+                    "id": south_version,
+                    "tenant": ids["south"],
+                    "assessment": south_assessment,
+                },
+            )
+        foreign = teacher.post(
+            assignments(ids["north"]),
+            json={
+                "group_id": str(ids["group_teacher"]),
+                "exam_version_id": str(south_version),
+                **window(),
+            },
+            headers=headers(csrf),
+        )
+        assert foreign.status_code == 404
+        assert foreign.json()["code"] == "exam_version_not_found"
+
+
+def test_max_points_precision_and_duplicate_question_rejected(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with TestClient(app, base_url=ORIGIN) as teacher:
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        first = make_question(teacher, csrf, ids["north"], ids["math"])
+        assessment = create_assessment(teacher, csrf, ids["north"], ids["math"])
+        target = f"{assessments(ids['north'])}/{assessment['id']}/versions"
+        base = {
+            "question_version_id": first["version_id"],
+            "position": 0,
+            "max_points": "2.50",
+        }
+        for items in (
+            [base | {"max_points": "2.505"}],
+            [base, base | {"position": 1}],
+        ):
+            response = teacher.post(
+                target, json={"items": items}, headers=headers(csrf)
+            )
+            assert response.status_code == 422, response.text
+        with engine.connect() as conn:
+            assert (
+                conn.execute(text("SELECT count(*) FROM exam_versions")).scalar_one()
+                == 0
+            )

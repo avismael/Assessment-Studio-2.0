@@ -15,7 +15,7 @@ Runners: pytest/Ruff on PostgreSQL; TypeScript/Oxlint/Vite/Playwright for the UI
 
 ## Tasks
 - [x] T1 · S2–S3 · question bank with immutable versions and all eight objective types; migration, authoring API and per-type validation; commit `6d5c1d8`; independent verification and bounded recheck passed. Risk: items 1 and 2 (schema, private keys).
-- [ ] T2 · S4 · assessment drafts, immutable publish snapshot, assignment code/window/attempt policy. Risk: items 1 and 3 (snapshot and contract).
+- [x] T2 · S4 · assessment drafts, immutable publish snapshot, assignment code/window/attempt policy; commit `fb2c32f`; independent verification passed. Risk: items 1 and 3 (snapshot and contract).
 - [ ] T3 · S5 · student access PIN/attempt session, server deadline, autosave, offline queue contract, idempotent submit and receipt. Risk: items 1, 2 and 4 (attempts, credentials, concurrency).
 - [ ] T4 · S6–S7 · objective grading per type, pending/absent/zero, grade revisions, append-only audit, basic live status. Risk: items 1, 2 and 6 (official grades and audit).
 - [ ] T5 · S9 · author/player/review UI, IndexedDB recovery, accessibility and E2E. Risk: item 3 (contracts and UX).
@@ -35,3 +35,6 @@ Added ADR-011: assignment code plus per-enrollment hashed PIN, separate revocabl
 
 ### L4 — T1 question bank acceptance
 T1 was committed as `6d5c1d8` with 183 backend tests. The verifier found one blocker: Pydantic coerced `difficulty` from `true`, `"3"` and `3.0`; strict integer validation now rejects them with 422 and no rows. Points are canonicalized to two decimals and exponent/boolean forms are rejected, matching the documented contract. The bounded recheck passed 67/67 probes and the focused API suite; no answer-key leak or permission regression. OpenAPI only adds the question paths; lock and proposed contracts are unchanged. T2 is delegated.
+
+### L5 — T2 assessment publishing acceptance
+T2 was committed as `fb2c32f` and independently verified with 87 API and 27 migration probes, no blockers. Published versions and items are immutable at API and trigger level; v1 stays byte-identical after v2. Preview and assignments never expose answer keys. Assignment codes are unique per tenant, validated windows/durations/attempts/policies are in place, and cross-tenant resources return 404. Added verifier regression probes for shared-tenant questions, assignment boundaries, max-points precision and duplicate question versions. Full backend suite 192 tests. T3 remains delegated next: student PIN/access sessions, attempts, autosave, server deadlines, idempotent submit and receipt.
