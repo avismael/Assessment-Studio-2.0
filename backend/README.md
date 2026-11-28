@@ -54,3 +54,16 @@ de login. Los flujos de alta e invitación quedan para T3.
 Prueba reproducible con PostgreSQL descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_staff_auth.py`. Para la política de
 alcance, ver [ADR 0009](../docs/adr/0009-staff-sessions-f1.md).
+
+## Base de grupos y materias · T3 en desarrollo
+
+La revisión `0003_academic_groups` añade `subjects` y `groups` sin modificar
+los datos de identidad. Las materias tienen códigos únicos por institución, y
+PostgreSQL rechaza que un grupo se vincule con una materia de otra institución.
+El propietario referencia un usuario; la API de grupos deberá comprobar
+además su membresía y permisos vigentes, sin impedir la revocación de una
+membresía ni conceder acceso por el mero vínculo de propiedad.
+
+El esquema todavía no añade endpoints, nóminas ni una demo. Para verificarlo
+con PostgreSQL descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_academic_migration.py`.

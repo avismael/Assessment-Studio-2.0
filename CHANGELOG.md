@@ -7,6 +7,7 @@
 
 - F1: API de login y logout de personal, sesiones revocables con CSRF, y consulta de roles limitada a la institución autenticada.
 - F1: `/health` conserva su contrato cuando la configuración de autenticación de personal es inválida.
+- F1: base de materias y grupos con restricciones de pertenencia institucional verificadas en PostgreSQL. Todavía no hay API de grupos ni importación de nóminas.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.

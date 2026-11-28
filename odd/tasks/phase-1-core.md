@@ -14,7 +14,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 ## Tasks
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
-- [ ] T3 · S3–S4 · inline: first verify PostgreSQL group and subject constraints; then implement institution and group flows and transactional roster import. Risk: items 1 and 2 (persisted data and isolation).
+- [ ] T3 · S3–S4 · inline: group/subject migration RED → GREEN and independent verification passed; institution and group APIs and transactional roster import not started. Risk: items 1 and 2 (persisted data and isolation).
 - [ ] T4 · S5–S6 · inline: validated accommodations and versioned curriculum. Risk: items 1 and 2 (persisted data and access).
 - [ ] T5 · S7 · inline: Compose and CI, synthetic demo and manual checks before integration. Risk: item 5 (environment and CI).
 
@@ -46,3 +46,9 @@ The baseline returned 404 for the staff session endpoint and the new integration
 “ok trabaja el T2 y cunado se finalice procedes con ello”
 
 The authorized published Gentle AI upgrade and Codex sync restored the exact T2 review binding without a review mode change. Three corroborated findings identified one startup regression. The two original focused cases failed at startup before the fix; independent verification confirmed the baseline health contract and fail-closed staff configuration. The test probes were expanded to an invalid port and allowed driver; Ruff and all 20 tests on disposable PostgreSQL passed (existing TestClient deprecation warning). Correction commit `9900a8f` touched only startup, its tests and backend documentation. Native targeted validation approved the corrected commit; exact acknowledgement confirmed authority consumed. Nonblocking observations about per-network quotas, window-reset coverage and connection use during password verification do not reopen T2. F1 remains open, with no merge or push.
+
+### L9 — T3 migration first pass
+Incremental scope: add institutional subjects and groups, with a composite subject FK and a unique tenant-scoped subject code; keep the owner linked to identity, with access and assignment checks deferred to the API to preserve independent membership revocation. No roster, group HTTP route, or user interface yet. The PostgreSQL integration test first failed because `0003_academic_groups` was missing; with the revision present it passed cross-tenant rejection, duplicate-code rejection, rollback and preservation of existing identity rows. Ruff and the full suite passed (21 tests on disposable PostgreSQL; existing dependency warning). Independent verification pending.
+
+### L10 — T3 migration independent verification
+PostgreSQL 17.11 preserved prior schema and data across upgrade, downgrade, and re-upgrade. A collision during migration rolled back without changing any existing rows. Cross-institution inserts and updates were rejected; the same subject code was allowed across institutions and rejected within one institution. Staff auth, permissions, health, and OpenAPI behavior matched the baseline. Integrated the verifier's row digest and update regression probes; Ruff and the expanded focused test passed again. This is evidence for the schema only, not the F1 acceptance gate.
