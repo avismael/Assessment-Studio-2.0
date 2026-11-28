@@ -24,4 +24,29 @@ uv run --locked alembic current
 
 La revisión `0001_identity` crea instituciones, usuarios, membresías y persistencia para sesiones revocables, sin datos de ejemplo. Ejecutala como operación separada del arranque de la API. `downgrade base` elimina esas tablas: usalo únicamente en una base descartable.
 
-Para verificar la migración, asigná `TEST_DATABASE_URL` a un PostgreSQL descartable y corré `uv run --locked pytest`. La prueba crea y elimina su propio esquema; sin esa variable se omite. F1 todavía no ofrece login ni una demo de sus flujos.
+Para verificar la migración, asigná `TEST_DATABASE_URL` a un PostgreSQL descartable y corré `uv run --locked pytest`. La prueba crea y elimina su propio esquema; sin esa variable se omite. La demo web de F1 no está disponible todavía.
+
+## Sesiones de personal · F1 en desarrollo
+
+Para usar los endpoints se requiere PostgreSQL y una institución, cuenta y
+membresía sintéticas ya provisionadas. Ejecutá `alembic upgrade head` con
+`DATABASE_URL` y configurá `AUTH_ORIGIN` con el origen HTTPS exacto que sirve
+la aplicación (sin barra final). No desactives la cookie Secure para una demo.
+
+| Ruta bajo `/api/v1` | Contrato |
+|---|---|
+| `POST /auth/login` | JSON con `email`, `password`, `tenant_id`; encabezado `Origin`. Devuelve sesión y cookie segura. |
+| `GET /auth/me` | Devuelve `user_id`, `tenant_id`, `roles` y `csrf_token` para la sesión actual. |
+| `POST /auth/logout` | Cookie, `Origin` y `X-CSRF-Token`; devuelve 204 e invalida la sesión. |
+| `GET /tenants/{tenant_id}/permissions` | Devuelve `tenant_id` y `roles` de la sesión. Otra institución devuelve 404. No autoriza acceso a recursos individuales. |
+
+La contraseña usa Argon2id. La sesión dura hasta ocho horas y las solicitudes
+revalidan los roles vigentes. El límite inicial es de diez intentos por origen
+de red en sesenta segundos, compartido entre procesos por PostgreSQL; tras
+excederlo la API devuelve 429 con `Retry-After`. Configurá como confiables
+solo los proxies controlados, y no registres cookies, cabeceras CSRF ni cuerpos
+de login. Los flujos de alta e invitación quedan para T3.
+
+Prueba reproducible con PostgreSQL descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_staff_auth.py`. Para la política de
+alcance, ver [ADR 0009](../docs/adr/0009-staff-sessions-f1.md).

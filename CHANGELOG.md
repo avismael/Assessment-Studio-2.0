@@ -5,6 +5,8 @@
 - F0 superó los checks de frontend y backend en GitHub Actions y quedó lista para la integración local a `main`.
 - F1 en desarrollo: migración inicial PostgreSQL de instituciones, usuarios, membresías y persistencia de sesiones.
 
+- F1: API de login y logout de personal, sesiones revocables con CSRF, y consulta de roles limitada a la institución autenticada.
+
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
 - No hay código de producto, instalación probada ni pruebas ejecutadas de la futura aplicación.

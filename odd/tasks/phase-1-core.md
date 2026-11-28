@@ -12,7 +12,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 - S7: “T01, T13, tests de sesión y adecuaciones; dos tenants sintéticos aislados.” “tambien ten en cuenta que quiero ver el resultado y probar el desarrollo de cada fase.”
 
 ## Tasks
-- [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native receipt review unavailable. Risk: items 1 and 5 (migration and dependencies).
+- [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [ ] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. Risk: item 2 (security).
 - [ ] T3 · S3–S4 · inline: institutional and group flows, then transactional roster import. Risk: items 1 and 2 (persisted data and isolation).
 - [ ] T4 · S5–S6 · inline: validated accommodations and versioned curriculum. Risk: items 1 and 2 (persisted data and access).
@@ -33,3 +33,11 @@ Independent verification passed against `a007b9d`: offline locked install, Postg
 
 ### L5 — Native review unavailable
 The native committed assessment remained high and selector-bound preflight stopped with `immutable_review_transport_unsupported` before START. No candidate consent, authority, or receipt was created, and review mode was unchanged. Independent functional evidence is complete for T1 only. The next implementation unit is T2 (staff login, sessions, and tenant guards); F1 has no testable UI yet and has not been merged or pushed.
+
+### L6 — T1 native closure and T2 resumption
+User granted consent for T1 and requested no merge or push before a runnable F1 demo. The native candidate covered `d405c4d` and the subsequent log-only commit `9038584`. All four lenses completed; the approval was acknowledged and the single-use authority was consumed. Nonblocking advisories do not change T2 scope.
+
+T2 will first pin the API behavior on a disposable PostgreSQL instance: generic login failures, a tenant-bound revocable session, CSRF on browser mutations, rate limits and deny-by-default tenant roles. Files in scope: backend auth code and tests, any supporting additive migration and dependency lock, and the applicable API/phase documentation. A successful read of an institution's authorization context does not grant object access or implement T3 invitations.
+
+### L7 — T2 implementation and verification
+The baseline returned 404 for the staff session endpoint and the new integration fixtures had no auth module. The implemented API passed Ruff lint/format, the locked dependency check, and all 16 tests against disposable PostgreSQL 17 after importing the independent regression probes. One TestClient deprecation warning remains. Independent verification passed S2 and the T2 part of S3; T3 invitations are not implemented. The differential health probe matched baseline `9038584` and the proposed business contract is unchanged. The security-sensitive implementation, migration, lock, tests and docs travel together in one local work unit. T2 native review is pending; there is no merge, push, or runnable F1 web demo yet.

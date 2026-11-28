@@ -2,7 +2,7 @@
 
 Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación y temas y un endpoint de salud. No incluye autenticación, base de datos ni operaciones sobre estudiantes.
 
-La F1 está en desarrollo. La [migración inicial](backend/README.md#migración-inicial--f1-en-desarrollo) no habilita aún los flujos de autenticación o gestión académica.
+La F1 está en desarrollo. El [backend de personal](backend/README.md#sesiones-de-personal--f1-en-desarrollo) ofrece login, cierre de sesión y consulta de roles por institución. La demo web y los flujos académicos siguen pendientes.
 
 ## Ejecutar F0
 
