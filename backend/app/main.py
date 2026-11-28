@@ -8,6 +8,7 @@ from sqlalchemy.exc import ArgumentError
 
 from app.academics.api import router as academics_router
 from app.assessments.api import router as assessments_router
+from app.attempts.api import router as attempts_router
 from app.auth.api import router as staff_router
 from app.auth.domain import fresh_token, hash_password
 from app.health import router as health_router
@@ -60,6 +61,7 @@ def create_app(
     app.include_router(staff_router)
     app.include_router(academics_router)
     app.include_router(assessments_router)
+    app.include_router(attempts_router)
     app.include_router(questions_router)
     app.include_router(tenancy_router)
     return app

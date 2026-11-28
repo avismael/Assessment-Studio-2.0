@@ -288,6 +288,93 @@ decimales exactas. Los listados y la vista previa nunca exponen claves de
 respuesta. Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_assessments_migration.py tests/test_assessments_api.py`.
 
+## Acceso estudiantil e intentos · F2 T3
+
+El estudiante ya puede identificarse con código de asignación, NIE y PIN
+individual, iniciar o retomar su intento, guardar respuestas con revisión y
+entregar una sola vez. El plazo y la nota pendiente siguen siendo del servidor:
+el navegador solo muestra lo que la API confirma.
+
+```sh
+# con PostgreSQL 17 descartable y TEST_DATABASE_URL
+uv run --locked pytest tests/test_attempts_migration.py tests/test_attempts_api.py
+```
+
+### Esquema
+
+La revisión `0010_attempts` añade `enrollment_pins`, `access_sessions`,
+`attempts`, `attempt_items`, `answers` e `idempotency_records`. Agrega además
+las claves únicas `(tenant_id, id)` que faltaban en `enrollments` y
+`assignments` para las claves foráneas compuestas. Guarda solo digests SHA-256
+de 32 bytes para PIN y token de sesión, exige `revision >= 1`, `max_points > 0`,
+`deadline_at > started_at` y una respuesta JSON de tipo objeto o arreglo. El
+descenso elimina solo lo agregado y conserva los datos de `0009_assessments`.
+
+| Tabla | Restricciones clave |
+|---|---|
+| `enrollment_pins` | Una fila por inscripción; digest único; rotación actualiza `pin_digest` y `rotated_at`. |
+| `access_sessions` | Token opaco hasheado, vencimiento y revocación; FK compuesta a asignación, inscripción y estudiante. |
+| `attempts` | Único por institución, asignación, estudiante y número; estados `active`, `submitted`, `expired`, `graded`, `under_review`. |
+| `attempt_items` | Orden e ítems congelados al iniciar; únicos por posición y por versión de pregunta. |
+| `answers` | Una respuesta por ítem de intento; revisión y hora del servidor. |
+| `idempotency_records` | Único por institución, alcance y clave; guarda el recibo devuelto. |
+
+### PINs
+
+`POST /api/v1/tenants/{tenant_id}/assignments/{assignment_id}/pins` genera un
+PIN aleatorio URL-safe de 12 caracteres para cada inscripción del grupo,
+reemplaza los anteriores y los devuelve una sola vez como
+`{student_id, external_id, first_name, last_name, pin}`. Solo el docente
+propietario del grupo puede llamarlo; administración, dirección y otro docente
+reciben `403` o `404`, y otra institución devuelve `404 tenant_not_found`. Exige
+`Origin` exacto y `X-CSRF-Token`. El PIN no se registra ni se guarda en claro.
+
+### Rutas del estudiante
+
+| Ruta bajo `/api/v1` | Contrato |
+|---|---|
+| `POST /student/access` | Público; `{tenant_slug, assignment_code, nie, pin}`. Reemplaza una cookie `__Host-student_session` separada de la de personal y devuelve nombres, asignación, ventana, `csrf_token` y `expires_at`. |
+| `POST /student/attempts` | Cookie, `Origin` y CSRF. Inicia o retoma el intento activo; crea uno nuevo si no hay. |
+| `GET /student/attempts/{id}` | Cookie. Actualiza último contacto, vence si corresponde y devuelve estado, plazo, ítems y respuestas guardadas. |
+| `PUT /student/attempts/{id}/answers/{item_id}` | Cookie, `Origin` y CSRF. Guarda `{response, expected_revision?}` y devuelve `{item_id, revision, server_received_at}`. |
+| `POST /student/attempts/{id}/submit` | Cookie, `Origin`, CSRF e `Idempotency-Key` (8–128). Devuelve el recibo. |
+| `GET /student/attempts/{id}/receipt` | Cookie. Devuelve el recibo solo si el intento ya se entregó. |
+
+La sesión estudiantil dura 30 minutos; si vence durante un intento, el
+estudiante vuelve a entrar con su PIN y retoma el mismo intento mientras la
+ventana siga abierta. Ninguna ruta estudiantil acepta la cookie de personal y
+ninguna ruta de personal acepta la cookie estudiantil. Las mutaciones exigen
+`Origin` exacto y el `X-CSRF-Token` derivado del token de acceso; los `GET` solo
+piden la cookie.
+
+### Plazo, guardado y entrega
+
+Al iniciar, el servidor bloquea asignación e inscripción, verifica ventana e
+intentos y congela ítems y orden con una semilla propia. El plazo es
+`min(inicio + duración × (1 + extra_time_percent/100), ends_at)`, con la
+adecuación de la inscripción y sin pasar del cierre. Un reloj de cliente no
+extiende el plazo.
+
+Cada respuesta tiene revisión de servidor. `expected_revision` distinto devuelve
+`409 revision_conflict` y no sobrescribe nada. La entrega exige
+`Idempotency-Key`: la misma clave y solicitud devuelven el mismo recibo; otra
+clave sobre un intento ya entregado devuelve `409 submit_conflict`. Un intento
+fuera de plazo se marca `expired`, conserva sus respuestas y rechaza la entrega
+con `409 attempt_expired`; no se acepta una entrega tardía aunque el cliente
+haya guardado respuestas sin conexión.
+
+Errores: `401 invalid_access` es genérico para slug, código, NIE o PIN
+inválidos; `403 assignment_closed` para ventana cerrada; `409` para límite de
+intentos, intento cerrado, conflicto de revisión, conflicto de entrega o recibo
+no disponible; `422` para cuerpo inválido o clave de idempotencia;
+`429 access_limited` con `Retry-After` cuando se excede el límite por origen. El
+acceso usa la misma tabla y mecanismo del límite de login, con un contador por
+origen separado del de personal. Ninguna respuesta estudiantil incluye NIE,
+claves de respuesta, puntajes ni datos de otro estudiante.
+
+Limitaciones de este corte: no hay eventos en vivo, panel de supervisión,
+comandos ni calificación. `SUP-01`, la nota y la revisión manual son T4.
+
 ## Probar F1 con datos sintéticos
 
 Usá una base descartable, nunca una con datos reales. Después de
