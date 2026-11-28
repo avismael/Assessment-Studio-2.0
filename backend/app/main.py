@@ -6,6 +6,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.academics.api import router as academics_router
 from app.auth.api import router as staff_router
 from app.auth.domain import fresh_token, hash_password
 from app.health import router as health_router
@@ -54,6 +55,7 @@ def create_app(
     app.state.auth_origin = None
     app.include_router(health_router)
     app.include_router(staff_router)
+    app.include_router(academics_router)
     return app
 
 

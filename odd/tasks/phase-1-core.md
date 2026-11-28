@@ -14,7 +14,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 ## Tasks
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
-- [ ] T3 · S3–S4 · inline: group/subject migration RED → GREEN and independent verification passed; institution and group APIs and transactional roster import not started. Risk: items 1 and 2 (persisted data and isolation).
+- [ ] T3 · S3–S4 · inline: group/subject migration verified; subject and group API implemented with 23 passing backend tests; roster import, membership administration, independent verification of the API slice and native review of the new commit still pending. Risk: items 1 and 2 (persisted data and isolation).
 - [ ] T4 · S5–S6 · inline: validated accommodations and versioned curriculum. Risk: items 1 and 2 (persisted data and access).
 - [ ] T5 · S7 · inline: Compose and CI, synthetic demo and manual checks before integration. Risk: item 5 (environment and CI).
 
@@ -52,3 +52,6 @@ Incremental scope: add institutional subjects and groups, with a composite subje
 
 ### L10 — T3 migration independent verification
 PostgreSQL 17.11 preserved prior schema and data across upgrade, downgrade, and re-upgrade. A collision during migration rolled back without changing any existing rows. Cross-institution inserts and updates were rejected; the same subject code was allowed across institutions and rejected within one institution. Staff auth, permissions, health, and OpenAPI behavior matched the baseline. Integrated the verifier's row digest and update regression probes; Ruff and the expanded focused test passed again. This is evidence for the schema only, not the F1 acceptance gate.
+
+### L11 — T3 subject and group API
+Added `GET/POST /api/v1/tenants/{tenant_id}/subjects` and `GET/POST /api/v1/tenants/{tenant_id}/groups`. The tenant comes from the session; a different path tenant returns 404. Writes require the exact Origin and the session CSRF token. Admin manages subjects; admin and teacher create groups; admin and director list all tenant groups, while a teacher lists only groups they own. Supervisor and committee are denied until resource assignments exist. A foreign subject returns 404, a duplicate subject code 409, and a revoked membership invalidates the session. The focused PostgreSQL tests cover role denials, CSRF, own-group scope, cross-tenant paths and subjects, validation, and revocation; the full backend suite passed 23 tests. Existing OpenAPI proposal routes were not modified. Invitations, roster import, independent verification of this new slice, and the native review of the new commit remain pending.

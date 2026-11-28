@@ -96,6 +96,12 @@ def require_cookie(request: Request) -> str:
     return token
 
 
+def require_csrf(request: Request, token: str) -> None:
+    supplied = request.headers.get("X-CSRF-Token", "")
+    if not supplied.isascii() or not compare_digest(supplied, csrf_token(token)):
+        raise StaffHTTPError(403, "invalid_csrf", "Invalid CSRF token")
+
+
 def permission_context(request: Request) -> tuple[store.Staff, str]:
     token = require_cookie(request)
     with auth_engine(request).connect() as conn:
@@ -186,9 +192,7 @@ def me(
 def logout(request: Request, response: Response) -> None:
     require_origin(request)
     token = require_cookie(request)
-    supplied = request.headers.get("X-CSRF-Token", "")
-    if not supplied.isascii() or not compare_digest(supplied, csrf_token(token)):
-        raise StaffHTTPError(403, "invalid_csrf", "Invalid CSRF token")
+    require_csrf(request, token)
     with auth_engine(request).begin() as conn:
         store.revoke_session(conn, session_digest(token))
     response.delete_cookie(

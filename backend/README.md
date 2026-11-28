@@ -67,3 +67,22 @@ membresía ni conceder acceso por el mero vínculo de propiedad.
 El esquema todavía no añade endpoints, nóminas ni una demo. Para verificarlo
 con PostgreSQL descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_academic_migration.py`.
+
+### API de materias y grupos
+
+Todas las rutas toman la institución de la sesión y no del cuerpo. Una ruta con
+otra institución devuelve `404`. Las escrituras exigen `Origin` exacto y
+`X-CSRF-Token` de la sesión; sin ellos devuelven `403`.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /subjects` | Cualquier miembro con sesión vigente. |
+| `POST /subjects` | Administrador de la institución. `409` si el código ya existe. |
+| `GET /groups` | Administrador y dirección ven todos; docente ve solo los propios. |
+| `POST /groups` | Administrador y docente. El propietario es quien crea el grupo. |
+
+Docente y administrador crean grupos con una materia existente de su
+institución. Supervisor y comité no reciben acceso a grupos en F1 porque el
+modelo de asignación por recurso todavía no existe. Las invitaciones,
+membresías administradas, nóminas y la demo web siguen pendientes. Un grupo
+duplicado con la misma materia, año, grado y sección no está bloqueado aún.

@@ -16,4 +16,4 @@ MVP operativo: F0–F2, panel técnico básico de F3 y exportación mínima. Las
 
 **Avance de F1:** la migración inicial y la API de sesiones de personal superaron la verificación independiente y la revisión nativa. La corrección de T2 mantiene `/health` disponible cuando la autenticación está mal configurada; la suite de backend pasó 20 pruebas en PostgreSQL. Los flujos académicos y la demo con datos sintéticos siguen pendientes de la puerta de F1.
 
-**T3 en desarrollo:** PostgreSQL ya valida el vínculo grupo–materia dentro de la misma institución. La migración se verificó de forma independiente; la API de grupos y la nómina todavía no están disponibles.
+**T3 en desarrollo:** PostgreSQL valida el vínculo grupo–materia dentro de la misma institución y ya existe una API acotada de materias y grupos con CSRF y roles. Faltan invitaciones, nóminas, pruebas independientes del nuevo corte y la demo web. La revisión nativa de la migración quedó abierta por transporte del runtime.
