@@ -375,6 +375,88 @@ claves de respuesta, puntajes ni datos de otro estudiante.
 Limitaciones de este corte: no hay eventos en vivo, panel de supervisión,
 comandos ni calificación. `SUP-01`, la nota y la revisión manual son T4.
 
+## Calificación, panel y auditoría · F2 T4
+
+El docente propietario ya puede calificar automáticamente los ocho tipos
+objetivos, corregir una nota con revisiones inmutables y distinguir pendiente,
+ausente y cero. Administración y dirección pueden consultar el panel, el CSV y
+la auditoría sin modificar notas. Ningún endpoint devuelve claves de respuesta.
+
+```sh
+# con PostgreSQL 17 descartable y TEST_DATABASE_URL
+uv run --locked pytest tests/test_grading_migration.py tests/test_grading_rules.py tests/test_grading_api.py
+```
+
+### Esquema
+
+La revisión `0011_grading` añade `earned_points`, `max_points`, `score` y
+`graded_at` a `attempts`, la tabla `grade_revisions`, la tabla `audit_events` y
+la clave única `(tenant_id, id)` en `answers` que necesita la clave foránea
+compuesta. También agrega restricciones de coherencia: puntos no negativos,
+máximo positivo, nota entre 0 y 10 y `score = round(10 × earned / max, 1)`
+cuando los tres valores existen. Un intento pendiente puede tener totales sin
+nota; un intento sin calificar deja las cuatro columnas en `NULL`.
+
+| Tabla | Restricciones clave |
+|---|---|
+| `grade_revisions` | `source` objetivo/manual; `status` pendiente/confirmado; pendiente sin puntos; confirmado con puntos; `rationale` obligatorio y no vacío en manuales; FK compuesta `(tenant_id, answer_id)`. |
+| `audit_events` | `metadata` JSONB de tipo objeto; acción, objetivo y resultado no vacíos; índices por institución/fecha y por objetivo. |
+| Triggers | `UPDATE` y `DELETE` sobre `grade_revisions` y `audit_events` fallan con `check_violation`; el historial solo crece. |
+
+El descenso elimina las columnas y tablas nuevas, sus triggers y la clave de
+`answers`, y conserva los datos de `0010_attempts`.
+
+### Reglas de nota
+
+| Tipo | Regla F2 |
+|---|---|
+| `single_choice`, `true_false` | ID canónico o booleano exacto; todo o nada. |
+| `multiple_choice` | Igualdad exacta de conjuntos con la clave; todo o nada. |
+| `short_answer` | `trim` + NFC; `casefold` salvo `case_sensitive`; solo aliases explícitos, sin regex. |
+| `numeric` | `Decimal` con coma, punto o fracción simple y tolerancia absoluta; sin `eval`, exponente, NaN ni infinito; ambigüedad o error = 0. |
+| `fill_blank` | Proporción de espacios con alguna respuesta aceptada; cada espacio cuenta una vez. |
+| `matching` | Pares correctos / pares de la izquierda; acotado a 1. |
+| `ordering` | Posiciones correctas / n; acotado a 1. |
+
+`points = max_points × proporción`, cuantizado a dos decimales con redondeo
+mitad hacia arriba y acotado entre 0 y `max_points`. La nota del intento es
+`10 × puntos confirmados / máximo aplicable`, cuantizada a un decimal; una
+respuesta pendiente deja el intento en `under_review` sin nota, nunca en cero.
+Un intento no iniciado es ausente. Los tipos abiertos con rúbrica quedan fuera
+de F2.
+
+### Rutas
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /attempts/{id}/grade` | Docente propietario del grupo y del examen. Califica respuestas existentes con revisiones confirmadas, omite las no respondidas y devuelve totales. Repetir devuelve `409 already_graded`; un intento activo, `409 attempt_not_submitted`. |
+| `GET /attempts/{id}/review` | Docente propietario; administración y dirección en lectura. Devuelve ítem, enunciado, máximo, respuesta y última revisión; nunca la clave. |
+| `POST /answers/{id}/grade` | Docente propietario. Cuerpo `{status, points?, rationale}`; pendiente exige `points` nulo, confirmado exige puntos entre 0 y el máximo. Crea una revisión manual, recalcula y audita. |
+| `GET /assignments/{id}/attempts` | Docente propietario; administración y dirección. Una fila por inscrito con último intento, estado, horas y totales; los pendientes y ausentes no muestran nota. |
+| `GET /groups/{id}/grades` | Docente propietario; administración y dirección. CSV `external_id,first,last,status,earned,max,score` de la asignación más reciente del grupo. |
+| `GET /audit` | Solo administración y dirección; eventos recientes con metadatos saneados. |
+
+Las escrituras exigen `Origin` exacto y `X-CSRF-Token`. Otra institución en la
+ruta devuelve `404 tenant_not_found`; un recurso de otro docente, `404`; el
+resto de roles, `403`. La calificación manual materializa primero las
+revisiones objetivas de las demás respuestas para que el total sea coherente,
+sin sobrescribir revisiones manuales existentes. Todas las validaciones ocurren
+antes de escribir: un `422` no deja revisiones ni eventos parciales.
+
+El estado del panel usa `active`, `submitted`, `expired`, `under_review` y
+`graded`; los intentos inexistentes aparecen como `absent`. El CSV traduce
+`under_review` a `pending`, mantiene `absent` separado y antepone `'` a las
+celdas que comienzan con `=`, `+`, `-`, `@` o un carácter de control para
+evitar fórmulas. El orden es estable por apellido, nombre, identificador y
+`id`.
+
+Cada calificación y revisión manual agrega un evento append-only con actor,
+acción, objetivo, resultado, correlación y metadatos sin respuestas ni claves.
+Los eventos se consultan solo con rol autorizado. Las limitaciones de este
+corte: no hay ponderaciones por período, recuperación ni aprobación de comité;
+el CSV usa la asignación más reciente del grupo y no una libreta ponderada; la
+revisión manual se rechaza mientras el intento sigue activo.
+
 ## Probar F1 con datos sintéticos
 
 Usá una base descartable, nunca una con datos reales. Después de
