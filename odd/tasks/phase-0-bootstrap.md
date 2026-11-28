@@ -13,8 +13,8 @@ Runners: pytest/Ruff, TypeScript/Oxlint/Vite, Playwright.
 ## Tasks
 - [x] T1 · S1, S3–S4 · inline: bounded health scaffold, backend lock and smoke · RED 404 → GREEN 200; `24b9536`.
 - [x] T2 · S2–S4 · inline: accessible demo shell, light/dark themes, frontend lock and browser smoke · RED 3 → GREEN 9; `89aadb1`.
-- [ ] T3 · S1, S3–S5 · inline: CI and reproducibility, ADR, decision log and acceptance evidence · `e7bfd79`; local and offline checks passed, hosted CI pending. Risk: item 5 (CI and dependency locks).
-- [ ] T4 · S6 · inline: local phase branch and commits prepared; merge remains pending until F0 acceptance.
+- [x] T3 · S1, S3–S5 · inline: CI and reproducibility, ADR, decision log and acceptance evidence · `e7bfd79`; hosted CI run `45904245945` passed at `e131931`. Risk: item 5 (CI and dependency locks).
+- [x] T4 · S6 · inline: branch `feat/phase-0-bootstrap`; work units committed and F0 ready for the authorized local merge.
 
 ## Log
 ### L1 — User request
@@ -63,3 +63,6 @@ The user chose branch-per-phase delivery and a local merge to `main` only after 
 
 ### L9 — Work-unit commits
 Recorded the tested backend in `24b9536`, frontend in `89aadb1`, and CI and docs in `e7bfd79`. `AGENTS.md` now records the phase branch rule. The acceptance evidence remains local; the workflow has not run on a host. No `main` merge has occurred.
+
+### L10 — 2026-11-28 — F0 acceptance
+GitHub Actions run `45904245945` completed successfully for the exact published commit `e131931f6efec03c01d8daf9b799c34b6a5d9697`; both backend and frontend jobs passed. The user was given local startup and preview steps and then said “bien continua con la siguiente fase”. This authorizes progression, but is not evidence that the user personally exercised the preview. The local merge adds no product changes beyond the verified commit. The untracked agent skill is not part of F0.

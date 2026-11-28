@@ -1,7 +1,7 @@
 # Roadmap por puertas de calidad
 | Fase | Entregable | Puerta de salida | Estado |
 |---|---|---|---|
-| F0 | ADR, stack fijo, repositorio, CI, diseño base | decisiones críticas revisadas; build, lint, humo de salud, navegación y tema | En validación; CI remoto pendiente |
+| F0 | ADR, stack fijo, repositorio, CI, diseño base | decisiones críticas revisadas; build, lint, humo de salud, navegación y tema | Completada |
 | F1 | Autenticación, RBAC, instituciones, grupos, currículo mínimo | aislamiento entre dos tenants probado; alta/importación | Pendiente |
 | F2 | Autoría, publicación versionada, portal, entrega y nota | recorrido completo sin IA ni cámara; recuperación de red | Pendiente |
 | F3 | Panel en vivo, incidencias técnicas, mensajes y reactivación | reconexión y autorización; supervisión opcional evaluada | Pendiente |
@@ -12,4 +12,4 @@
 
 MVP operativo: F0–F2, panel técnico básico de F3 y exportación mínima. Las capacidades avanzadas se agregan sin bloquear el núcleo. No hay fechas ni estimaciones aprobadas. Todas las fases dependen de su puerta anterior; una función no segura permanece deshabilitada.
 
-**Evidencia local de F0 (2026-11-26):** Ruff y pytest (1 prueba); HTTP 200 sobre Uvicorn; Oxlint, TypeScript y build de Vite; 9 checks de Playwright y 6 de regresión de títulos de navegación en Chromium, Firefox y WebKit; `actionlint` y generación de los dos SBOM. WebKit usó bibliotecas de compatibilidad en un directorio temporal sin modificar el sistema. El workflow aún no se ejecutó en GitHub Actions; no hay repositorio remoto configurado. No se inicia F1.
+**Evidencia de F0:** Ruff y pytest (1 prueba); HTTP 200 sobre Uvicorn; Oxlint, TypeScript y build de Vite; 9 checks de Playwright y 6 de regresión de títulos de navegación en Chromium, Firefox y WebKit; `actionlint` y generación de los dos SBOM. WebKit usó bibliotecas de compatibilidad en un directorio temporal sin modificar el sistema. [GitHub Actions](https://github.com/avismael/Assessment-Studio-2.0/actions/runs/45904245945) aprobó frontend y backend en `e131931`. El cierre solo añade documentación.
