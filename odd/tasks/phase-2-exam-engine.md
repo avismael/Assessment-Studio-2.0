@@ -1,0 +1,34 @@
+# Phase 2: exam authoring, delivery, and grading
+Branch: `feat/phase-2-exam-engine`, baseline `564d94b`; one local phase merge after preview and acceptance, reviewable work units. Forecast: over 400 authored lines.
+Runners: pytest/Ruff on PostgreSQL; TypeScript/Oxlint/Vite/Playwright for the UI.
+
+## Specs
+- S1: “Implementar QST-01/03, EXM-01/02, RUN-01–04, GRD-01, SUP-01, AUD-01: autoría, publicación, intento, cola, entrega, recibo y nota.” Gate: “T02–05, T09, T15; E2E completo y pruebas por tipo. Sin cámara/IA.”
+- S2 (QST-01): “Selección simple/múltiple, V/F, corta, numérica, completar, relacionar, ordenar | fixtures correctos, incorrectos y parciales.”
+- S3 (QST-03): “Banco, tags, dificultad, Bloom, puntos, recursos | filtros, validación de tipo, edición sin mutar versiones publicadas.”
+- S4 (EXM-01/02): “Borrador, vista previa, publicación inmutable y asignación”; “publicada no se modifica; nueva versión no cambia intentos viejos”; “Código, ventana, duración, intentos, orden y sorteo | servidor valida horario y selecciona ítems una vez.”
+- S5 (RUN-01–04): “Identificación, prueba de equipo, acceso por sesión”; “código + NIE no basta”; “Guardado local, sincronización y entrega idempotente”; “recarga/red caída no duplica respuestas ni nota”; “Temporizador de servidor”; “recibo y resultado según configuración”.
+- S6 (GRD-01/T09): “Nota objetiva y revisión manual, exportación | no confunde pendiente, ausente, cero; decimal exacto”; T09 “abierta pendiente y ausente → estados distintos de cero.”
+- S7 (SUP-01/AUD-01): “Panel de estado y último contacto | distingue desconexión de finalización”; “Auditoría append-only de cambios sensibles | UI no modifica; acceso limitado; no guarda secretos.” T15 “editar nota → revisión anterior intacta, actor/motivo.”
+- S8: “No introducir vigilancia oculta, identificación biométrica, inferencias de atención/emoción ni sanciones automáticas por cámara.” No IA en F2. Datos sintéticos.
+- S9: “quiero ver el resultado y probar el desarrollo de cada fase.”
+
+## Tasks
+- [ ] T1 · S2–S3 · question bank with immutable versions and all eight objective types; migration, authoring API and per-type validation. Risk: items 1 and 2 (schema, private keys).
+- [ ] T2 · S4 · assessment drafts, immutable publish snapshot, assignment code/window/attempt policy. Risk: items 1 and 3 (snapshot and contract).
+- [ ] T3 · S5 · student access PIN/attempt session, server deadline, autosave, offline queue contract, idempotent submit and receipt. Risk: items 1, 2 and 4 (attempts, credentials, concurrency).
+- [ ] T4 · S6–S7 · objective grading per type, pending/absent/zero, grade revisions, append-only audit, basic live status. Risk: items 1, 2 and 6 (official grades and audit).
+- [ ] T5 · S9 · author/player/review UI, IndexedDB recovery, accessibility and E2E. Risk: item 3 (contracts and UX).
+- [ ] T6 · S1 · CI, synthetic demo, independent verification, hosted CI and local merge. Risk: item 5 (delivery).
+
+## Log
+### L1 — User request
+ya lo puede ver, prosigue con la siguiente fase
+
+F2 scope from prompts/02-EXAM-ENGINE.md: “Implementar QST-01/03, EXM-01/02, RUN-01–04, GRD-01, SUP-01, AUD-01: autoría, publicación, intento, cola, entrega, recibo y nota.” Gate: “T02–05, T09, T15; E2E completo y pruebas por tipo. Sin cámara/IA.”
+
+### L2 — Baseline and decisions
+F1 is complete and merged locally at `564d94b`; remote `main` is still F0 and the F1 demo remains running. The docs define objective question types, immutable published snapshots, server-side deadlines, idempotent delivery, exact decimal grading, append-only grade revisions and a technical live panel. F2 excludes AI, camera, proctoring events and paper digitization. The first safe unit is the tenant-scoped question bank and its immutable versions, before assessments or attempts.
+
+### L3 — Access, attempts and grading decisions
+Added ADR-011: assignment code plus per-enrollment hashed PIN, separate revocable attempt session, server deadline, transactional start, immutable item selection, IndexedDB queue, idempotent submit and receipt; no offline acceptance after the deadline. Added ADR-012: exact objective grading, pending/absent/zero distinction, append-only grade revisions and audit events; open questions and AI remain out of F2. T1 (question bank) is delegated and running.
