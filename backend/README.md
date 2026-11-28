@@ -10,3 +10,208 @@ uv run --locked uvicorn app.main:app --host 127.0.0.1
 `GET http://127.0.0.1:8000/health` devuelve HTTP 200 y `{"status":"ok"}`. Solo indica que el proceso responde; no verifica PostgreSQL ni dependencias externas. `/openapi.json` describe la API disponible. `contracts/openapi.yaml` conserva la propuesta de negocio, no los endpoints operativos.
 
 Checks: `uv run --locked ruff check .` y `uv run --locked pytest`. En F0 no hay migraciones ni endpoints de negocio.
+
+## Migración inicial · F1 en desarrollo
+
+Con PostgreSQL 17 descartable, configurá `DATABASE_URL` como `postgresql+psycopg://…` mediante el entorno, fuera de Git. Desde `backend/`:
+
+```sh
+uv sync --locked
+uv run --locked alembic upgrade head --sql
+uv run --locked alembic upgrade head
+uv run --locked alembic current
+```
+
+La revisión `0001_identity` crea instituciones, usuarios, membresías y persistencia para sesiones revocables, sin datos de ejemplo. Ejecutala como operación separada del arranque de la API. `downgrade base` elimina esas tablas: usalo únicamente en una base descartable.
+
+Para verificar la migración, asigná `TEST_DATABASE_URL` a un PostgreSQL descartable y corré `uv run --locked pytest`. La prueba crea y elimina su propio esquema; sin esa variable se omite. La demo web de F1 no está disponible todavía.
+
+## Sesiones de personal · F1 en desarrollo
+
+Para usar los endpoints se requiere PostgreSQL y una institución, cuenta y
+membresía sintéticas ya provisionadas. Ejecutá `alembic upgrade head` con
+`DATABASE_URL` y configurá `AUTH_ORIGIN` con el origen HTTPS exacto que sirve
+la aplicación (sin barra final). No desactives la cookie Secure para una demo.
+
+Si la URL no se puede interpretar o no usa `postgresql+psycopg`, `/health`
+sigue disponible como señal de vida del proceso. Las operaciones de personal
+que necesitan la base devuelven `503 staff_unavailable` sin publicar la URL.
+
+| Ruta bajo `/api/v1` | Contrato |
+|---|---|
+| `POST /auth/login` | JSON con `email`, `password`, `tenant_id`; encabezado `Origin`. Devuelve sesión y cookie segura. |
+| `GET /auth/me` | Devuelve `user_id`, `tenant_id`, `roles` y `csrf_token` para la sesión actual. |
+| `POST /auth/logout` | Cookie, `Origin` y `X-CSRF-Token`; devuelve 204 e invalida la sesión. |
+| `GET /tenants/{tenant_id}/permissions` | Devuelve `tenant_id` y `roles` de la sesión. Otra institución devuelve 404. No autoriza acceso a recursos individuales. |
+
+La contraseña usa Argon2id. La sesión dura hasta ocho horas y las solicitudes
+revalidan los roles vigentes. El límite inicial es de diez intentos por origen
+de red en sesenta segundos, compartido entre procesos por PostgreSQL; tras
+excederlo la API devuelve 429 con `Retry-After`. Configurá como confiables
+solo los proxies controlados, y no registres cookies, cabeceras CSRF ni cuerpos
+de login. Los flujos de alta e invitación quedan para T3.
+
+Prueba reproducible con PostgreSQL descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_staff_auth.py`. Para la política de
+alcance, ver [ADR 0009](../docs/adr/0009-staff-sessions-f1.md).
+
+## Base de grupos y materias · T3 en desarrollo
+
+La revisión `0003_academic_groups` añade `subjects` y `groups` sin modificar
+los datos de identidad. Las materias tienen códigos únicos por institución, y
+PostgreSQL rechaza que un grupo se vincule con una materia de otra institución.
+El propietario referencia un usuario; la API de grupos deberá comprobar
+además su membresía y permisos vigentes, sin impedir la revocación de una
+membresía ni conceder acceso por el mero vínculo de propiedad.
+
+El esquema todavía no añade endpoints, nóminas ni una demo. Para verificarlo
+con PostgreSQL descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_academic_migration.py`.
+
+### API de materias y grupos
+
+Todas las rutas toman la institución de la sesión y no del cuerpo. Una ruta con
+otra institución devuelve `404`. Las escrituras exigen `Origin` exacto y
+`X-CSRF-Token` de la sesión; sin ellos devuelven `403`.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /subjects` | Cualquier miembro con sesión vigente. |
+| `POST /subjects` | Administrador de la institución. `409` si el código ya existe. |
+| `GET /groups` | Administrador y dirección ven todos; docente ve solo los propios. |
+| `POST /groups` | Administrador y docente. El propietario es quien crea el grupo. |
+
+Docente y administrador crean grupos con una materia existente de su
+institución. Supervisor y comité no reciben acceso a grupos en F1 porque el
+modelo de asignación por recurso todavía no existe. Las invitaciones,
+membresías administradas, nóminas y la demo web siguen pendientes. Un grupo
+duplicado con la misma materia, año, grado y sección no está bloqueado aún.
+
+### Nómina CSV
+
+`POST /api/v1/tenants/{tenant_id}/groups/{group_id}/imports?mode=preview|confirm`
+recibe un cuerpo `text/csv` UTF-8 con cabecera `nie,first_name,last_name`
+(los nombres no distinguen mayúsculas ni espacios), hasta 1000 filas y 1 MiB.
+El NIE se conserva como texto, incluidos los ceros iniciales. `preview` no
+escribe y señala filas inválidas o duplicadas; `confirm` con cualquier error
+devuelve `422` sin escribir nada. La confirmación es una sola transacción e
+idempotente: repetirla no duplica estudiantes ni inscripciones. Si se repite
+con nombres corregidos para un NIE existente, actualiza el nombre y la
+respuesta refleja lo guardado. Docente y administrador pueden importar; el
+docente solo en un grupo propio. El resto de roles recibe `403`.
+
+### Adecuaciones
+
+`GET /api/v1/tenants/{tenant_id}/groups/{group_id}/enrollments` lista la
+nómina con su adecuación. `PUT .../enrollments/{student_id}/accommodation`
+guarda `extra_time_percent` (0–100) y `read_aloud` (booleano). No se admite
+ningún campo de diagnóstico: un campo extra devuelve `422`. Administrador y
+docente propietario pueden editar; dirección y administrador pueden leer;
+otros roles reciben `403`. F1 guarda la configuración; aplicarla a un intento
+real corresponde a F2.
+
+Limitaciones conocidas de este corte: el listado devuelve hasta 200 grupos sin
+paginación; un grupo creado por administrador queda a nombre de ese
+administrador hasta que exista asignación docente; retirar una membresía
+invalida el acceso en la siguiente solicitud, pero la administración de
+membresías aún no existe. Al implementarla, deberá revocar las sesiones
+explícitamente.
+
+### Currículo versionado
+
+La revisión `0006_curriculum` añade el catálogo mínimo por institución:
+`curriculum_versions` (materia, etiqueta y versión 1–999, única por institución
+y materia), `curriculum_units`, `curriculum_objectives` y
+`curriculum_indicators`. Las claves foráneas compuestas impiden enlazar
+registros de otra institución. No guarda datos personales ni de diagnóstico.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /curriculum` | Cualquier miembro con sesión vigente. |
+| `POST /curriculum` | Administrador. `409 curriculum_version_exists` si la versión ya existe; `404 subject_not_found` si la materia es de otra institución. |
+| `GET /curriculum/{version_id}` | Cualquier miembro con sesión vigente; devuelve unidades con sus objetivos e indicadores. |
+| `POST /curriculum/{version_id}/units` | Administrador. `409 unit_exists` si el código se repite en la versión. |
+| `POST /curriculum/units/{unit_id}/objectives` | Administrador. |
+| `POST /curriculum/objectives/{objective_id}/indicators` | Administrador. |
+| `PATCH /curriculum/{version_id}` | Administrador; cambia `label`. |
+| `PATCH /curriculum/units/{unit_id}` | Administrador; cambia `code` o `name` (al menos uno). `409 unit_exists` si el código se repite. |
+| `PATCH /curriculum/objectives/{objective_id}` | Administrador; cambia `statement`. |
+| `PATCH /curriculum/indicators/{indicator_id}` | Administrador; cambia `statement`. |
+
+Los cuerpos admiten `label` (1–100), `version` (1–999), `code`
+(`^[A-Z0-9-]{1,32}$`), `name` (1–160), `statement` (1–500) y `position`
+(0–999); un campo extra devuelve `422`. Los modelos de entrada son estrictos:
+no aceptan cadenas numéricas ni booleanos donde se espera un número. Un padre
+de otra institución o inexistente devuelve el mismo `404` que un identificador
+desconocido. Las escrituras exigen `Origin` exacto y `X-CSRF-Token` de la
+sesión. F1 permite alta y edición de etiquetas, códigos, nombres y enunciados,
+sin borrado ni publicación; referenciar la versión desde un ítem de examen
+corresponde a F2.
+
+Con PostgreSQL descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_curriculum_migration.py tests/test_curriculum_api.py`.
+
+## Instituciones e invitaciones · T6
+
+F1 crea instituciones y suma personal sin panel de plataforma ni envío de correo:
+un operador ejecuta un CLI y un administrador institucional emite un token de un
+solo uso.
+
+### Alta de institución
+
+Después de `alembic upgrade head`, desde `backend/`:
+
+```sh
+CREATE_TENANT=1 DATABASE_URL='postgresql+psycopg://…' \
+  uv run --locked python scripts/create_tenant.py \
+  --slug acme --name "Academia Norte" --admin-email admin@example.test
+```
+
+El script exige `CREATE_TENANT=1`, rechaza `APP_ENV=production`, valida
+`^[a-z0-9-]{2,63}$` y un correo básico. En una sola transacción crea la
+institución, el primer usuario y su membresía `admin`. Imprime el ID de
+institución, el ID de usuario y una contraseña aleatoria **una vez**; no la
+guarda. Un slug o correo existente falla sin dejar filas parciales.
+
+### Invitaciones
+
+| Ruta bajo `/api/v1` | Contrato |
+|---|---|
+| `GET /tenants/{tenant_id}/invitations` | Solo administrador; lista `id`, `email`, `role`, `created_at`, `expires_at` y `accepted_at`. Otra institución devuelve `404`. |
+| `POST /tenants/{tenant_id}/invitations` | Solo administrador; cuerpo `{email, role}`. Devuelve el token una vez. Exige `Origin` exacto y `X-CSRF-Token`. |
+| `POST /auth/invitations/accept` | Público; cuerpo `{token, password}`. Crea o reutiliza el usuario, agrega solo la membresía invitada y devuelve `{tenant_id,email,roles}` sin sesión. |
+
+Los roles invitables son `director`, `teacher`, `supervisor`, `committee` y
+`curator`; `admin` no se invita por API. El correo se normaliza a minúsculas y
+el token de 43 caracteres solo se guarda como digest SHA-256, con vencimiento a
+siete días. La aceptación exige contraseña de 12 a 1024 caracteres, comparte el
+límite de intentos por origen con el login y responde `401 invalid_invitation`
+para token ausente, vencido, usado o usuario deshabilitado, sin revelar si el
+correo existe. Un miembro activo con ese rol devuelve `409 membership_exists` y
+una invitación pendiente duplicada `409 invitation_exists`. Aceptar no emite
+sesión: el usuario inicia sesión después. Correo automático, borrado y
+reemisión de invitaciones quedan fuera de F1.
+
+Tokens, contraseñas y digests no se registran. Con PostgreSQL descartable y
+`TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_invitations_migration.py tests/test_invitations_api.py tests/test_create_tenant.py`.
+
+## Probar F1 con datos sintéticos
+
+Usá una base descartable, nunca una con datos reales. Después de
+`alembic upgrade head`, desde `backend/`:
+
+```sh
+SEED_DEMO=1 DATABASE_URL='postgresql+psycopg://…' \
+  uv run --locked python scripts/seed_demo.py
+```
+
+El script imprime una contraseña aleatoria, los dos IDs de institución y los
+usuarios `admin@demo.test`, `docente@demo.test`, `direccion@demo.test` y
+`admin.sur@demo.test`. Crea dos instituciones aisladas, materia, grupo,
+estudiantes con NIE `00123`/`00124`, adecuaciones y un currículo de ejemplo.
+No crea datos reales ni se ejecuta sin `SEED_DEMO=1`.
+
+Con `uv run --locked uvicorn app.main:app --host 127.0.0.1` podés abrir
+`http://127.0.0.1:8000/docs`, iniciar sesión con el ID de institución y probar
+las rutas. La interfaz web de F1 todavía no existe; esta es una vista de API.

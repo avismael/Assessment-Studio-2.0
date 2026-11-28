@@ -1,6 +1,64 @@
+from contextlib import asynccontextmanager
+from os import environ
+
 from fastapi import FastAPI
+from sqlalchemy import create_engine
+from sqlalchemy.engine import Engine, make_url
+from sqlalchemy.exc import ArgumentError
 
+from app.academics.api import router as academics_router
+from app.auth.api import router as staff_router
+from app.auth.domain import fresh_token, hash_password
 from app.health import router as health_router
+from app.tenancy.api import router as tenancy_router
 
-app = FastAPI(title="Assessment Studio 2.0", version="0.1.0")
-app.include_router(health_router)
+
+def configured_staff_engine(configured_url: str | None) -> Engine | None:
+    if not configured_url:
+        return None
+    try:
+        url = make_url(configured_url)
+        if url.drivername == "postgresql+psycopg":
+            return create_engine(url, pool_pre_ping=True, hide_parameters=True)
+    except ArgumentError, ValueError:
+        pass
+    # An invalid staff configuration must not prevent process liveness.
+    return None
+
+
+def create_app(
+    *, auth_engine: Engine | None = None, auth_origin: str | None = None
+) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        owned_engine = (
+            configured_staff_engine(environ.get("DATABASE_URL"))
+            if auth_engine is None
+            else None
+        )
+        try:
+            app.state.auth_engine = (
+                auth_engine if auth_engine is not None else owned_engine
+            )
+            app.state.auth_origin = auth_origin or environ.get("AUTH_ORIGIN")
+            app.state.dummy_hash = (
+                hash_password(fresh_token())
+                if app.state.auth_engine is not None
+                else None
+            )
+            yield
+        finally:
+            if owned_engine is not None:
+                owned_engine.dispose()
+
+    app = FastAPI(title="Assessment Studio 2.0", version="0.1.0", lifespan=lifespan)
+    app.state.auth_engine = None
+    app.state.auth_origin = None
+    app.include_router(health_router)
+    app.include_router(staff_router)
+    app.include_router(academics_router)
+    app.include_router(tenancy_router)
+    return app
+
+
+app = create_app()

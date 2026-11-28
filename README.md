@@ -1,6 +1,8 @@
 # Assessment Studio 2.0
 
-Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación y temas y un endpoint de salud. No incluye autenticación, base de datos ni operaciones sobre estudiantes.
+Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación, temas y salud. La vista previa F1 añade sesiones de personal, instituciones aisladas, grupos, nómina CSV, adecuaciones y un catálogo curricular versionado, siempre con datos sintéticos.
+
+F1 está en validación final: demo, invitaciones y Compose están verificados. Faltan la ejecución hospedada de CI y el merge local de la fase. La demo no es producción y no autoriza datos reales.
 
 ## Ejecutar F0
 
@@ -20,13 +22,23 @@ cd backend && uv sync --locked && uv run --locked uvicorn app.main:app --host 12
 
 `curl -fsS http://127.0.0.1:8000/health` devuelve `{"status":"ok"}`. Es una comprobación de vida del proceso, no de disponibilidad de una base de datos.
 
+## Probar la vista previa F1
+
+Seguí la [ruta rápida de la demo](frontend/README.md#ruta-rápida-demo-f1-con-una-base-descartable): PostgreSQL 17 descartable, `alembic upgrade head`, `scripts/seed_demo.py`, API con `AUTH_ORIGIN=http://localhost:5173` y Vite. Abrí **http://localhost:5173/app** y usá la contraseña aleatoria que imprime el seed. La [vista de API](backend/README.md#probar-f1-con-datos-sintéticos) sigue disponible en `/docs`.
+
+Alternativa con Compose: copiá `.env.example` a `.env`, completá `POSTGRES_PASSWORD`, ejecutá `docker compose up --build -d` y `docker compose --profile demo logs seed`; abrí **http://localhost:8080/app**. La base no publica puertos y la migración corre una sola vez. Ver [infraestructura](infrastructure/README.md).
+
+La cuenta `admin@demo.test` ve la pestaña **Invitaciones**: crea un enlace de un solo uso y la persona invitada define su contraseña en `/app/accept#token=…`. El token no se envía al servidor al abrir el enlace.
+
+No uses datos reales. La vista previa no despliega ni publica nada.
+
 ## Verificar
 
 | Componente | Comandos desde su directorio |
 |---|---|
 | [Frontend](frontend/README.md) | `npm run lint`, `npm run typecheck`, `npm run build`, `npm run test:smoke` (requiere instalar navegadores) |
 | [Backend](backend/README.md) | `uv run --locked ruff check .`, `uv run --locked ruff format --check .`, `uv run --locked pytest` |
-| [CI](.github/workflows/ci.yml) | Repite los checks en Ubuntu 24.04; no despliega. |
+| [CI](.github/workflows/ci.yml) | Repite los checks en Ubuntu 24.04 con PostgreSQL 17 para las pruebas de integración; no despliega. |
 
 Versiones, licencias y generación de SBOM: [ADR de F0](docs/adr/0008-bootstrap-fase-0.md). Estado de la puerta y evidencia pendiente: [ROADMAP](ROADMAP.md).
 

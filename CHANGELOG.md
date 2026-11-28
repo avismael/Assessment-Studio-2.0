@@ -3,6 +3,19 @@
 - F0: demostración React/TypeScript con navegación y temas daisyUI claro/oscuro; FastAPI con `GET /health`.
 - Lockfiles npm y uv, smoke de API y navegador, CI sin despliegue y ADR del alcance, versiones y decisiones pendientes.
 - F0 superó los checks de frontend y backend en GitHub Actions y quedó lista para la integración local a `main`.
+- F1 en desarrollo: migración inicial PostgreSQL de instituciones, usuarios, membresías y persistencia de sesiones.
+
+- F1: API de login y logout de personal, sesiones revocables con CSRF, y consulta de roles limitada a la institución autenticada.
+- F1: `/health` conserva su contrato cuando la configuración de autenticación de personal es inválida.
+- F1: base de materias y grupos con restricciones de pertenencia institucional verificadas en PostgreSQL.
+- F1: API de materias y grupos con CSRF, alcance por rol y aislamiento entre instituciones. Pruebas de límites de tenant, CSRF y roles agregadas.
+- F1: nómina CSV con vista previa sin escritura, confirmación atómica e idempotente, NIE como texto y aislamiento por institución.
+- F1: adecuaciones por inscripción (tiempo extra y lectura) sin campos de diagnóstico.
+- F1: catálogo curricular versionado y editable por institución con unidades, objetivos e indicadores.
+- F1: datos sintéticos para la demo y CI con PostgreSQL 17 para las pruebas de integración.
+- F1: demo web `/app` con login, grupos, nómina, adecuaciones y currículo; verificada contra la API real y con pruebas Playwright.
+- F1: invitaciones de personal con token de un solo uso, aceptación y auto-login; alta institucional por CLI de operador.
+- F1: Compose con PostgreSQL, migración, API y web Nginx, y semilla sintética por perfil `demo`.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.

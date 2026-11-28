@@ -1,0 +1,1 @@
+"""Institution-scoped academic setup."""
