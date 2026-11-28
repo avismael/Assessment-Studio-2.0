@@ -100,6 +100,16 @@ con nombres corregidos para un NIE existente, actualiza el nombre y la
 respuesta refleja lo guardado. Docente y administrador pueden importar; el
 docente solo en un grupo propio. El resto de roles recibe `403`.
 
+### Adecuaciones
+
+`GET /api/v1/tenants/{tenant_id}/groups/{group_id}/enrollments` lista la
+nómina con su adecuación. `PUT .../enrollments/{student_id}/accommodation`
+guarda `extra_time_percent` (0–100) y `read_aloud` (booleano). No se admite
+ningún campo de diagnóstico: un campo extra devuelve `422`. Administrador y
+docente propietario pueden editar; dirección y administrador pueden leer;
+otros roles reciben `403`. F1 guarda la configuración; aplicarla a un intento
+real corresponde a F2.
+
 Limitaciones conocidas de este corte: el listado devuelve hasta 200 grupos sin
 paginación; un grupo creado por administrador queda a nombre de ese
 administrador hasta que exista asignación docente; retirar una membresía

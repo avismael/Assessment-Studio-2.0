@@ -47,6 +47,21 @@ class GroupView(BaseModel):
     section: str
 
 
+class Accommodation(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    extra_time_percent: Annotated[int, Field(ge=0, le=100)] = 0
+    read_aloud: bool = False
+
+
+class EnrollmentView(BaseModel):
+    student_id: UUID
+    external_id: str
+    first_name: str
+    last_name: str
+    accommodation: Accommodation
+
+
 class ImportRowView(BaseModel):
     line: int
     nie: str
@@ -299,3 +314,68 @@ async def import_roster(
                 already_enrolled=len(rows) - enrolled,
             ),
         )
+
+
+def _group_for_read(conn, staff: Staff, group_id: UUID):
+    group = store.group_for_import(conn, staff.tenant_id, group_id)
+    if group is None:
+        raise StaffHTTPError(404, "group_not_found", "Group not found")
+    if domain.can_read_all_groups(staff.roles):
+        return group
+    if "teacher" in staff.roles and group.owner_user_id == staff.user_id:
+        return group
+    raise forbidden()
+
+
+def _enrollment_view(row: store.Enrollment) -> EnrollmentView:
+    return EnrollmentView(
+        student_id=row.student_id,
+        external_id=row.external_id,
+        first_name=row.first_name,
+        last_name=row.last_name,
+        accommodation=Accommodation.model_validate(row.accommodation or {}),
+    )
+
+
+@router.get("/groups/{group_id}/enrollments")
+def list_enrollments(
+    tenant_id: UUID,
+    group_id: UUID,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> list[EnrollmentView]:
+    staff = scoped_staff(tenant_id, context[0])
+    with auth_engine(request).connect() as conn:
+        _group_for_read(conn, staff, group_id)
+        return [
+            _enrollment_view(row)
+            for row in store.enrollments(conn, staff.tenant_id, group_id)
+        ]
+
+
+@router.put("/groups/{group_id}/enrollments/{student_id}/accommodation")
+def update_accommodation(
+    tenant_id: UUID,
+    group_id: UUID,
+    student_id: UUID,
+    data: Accommodation,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> EnrollmentView:
+    staff = scoped_staff(tenant_id, context[0])
+    require_origin(request)
+    require_csrf(request, context[1])
+    if not domain.can_manage_groups(staff.roles):
+        raise forbidden()
+    with auth_engine(request).begin() as conn:
+        _group_for_staff(conn, staff, group_id)
+        if not store.set_accommodation(
+            conn,
+            staff.tenant_id,
+            group_id,
+            student_id,
+            data.model_dump(),
+        ):
+            raise StaffHTTPError(404, "enrollment_not_found", "Enrollment not found")
+        row = store.enrollment(conn, staff.tenant_id, group_id, student_id)
+    return _enrollment_view(row)

@@ -16,4 +16,6 @@ MVP operativo: F0–F2, panel técnico básico de F3 y exportación mínima. Las
 
 **Avance de F1:** la migración inicial y la API de sesiones de personal superaron la verificación independiente y la revisión nativa. La corrección de T2 mantiene `/health` disponible cuando la autenticación está mal configurada; la suite de backend pasó 20 pruebas en PostgreSQL. Los flujos académicos y la demo con datos sintéticos siguen pendientes de la puerta de F1.
 
-**T3 en desarrollo:** PostgreSQL valida materias, grupos, estudiantes e inscripciones dentro de la misma institución. La API cubre materias, grupos y nómina CSV con vista previa, confirmación atómica e idempotencia. Faltan invitaciones, pruebas independientes del corte de nómina y la demo web. La revisión nativa de la migración inicial quedó abierta por transporte del runtime.
+**T3 en desarrollo:** PostgreSQL valida materias, grupos, estudiantes e inscripciones dentro de la misma institución. La API cubre materias, grupos y nómina CSV con vista previa, confirmación atómica e idempotencia. La nómina fue verificada de forma independiente. Faltan invitaciones y la demo web. La revisión nativa de la migración inicial quedó abierta por transporte del runtime.
+
+**T4 en desarrollo:** las inscripciones ya guardan tiempo extra y lectura sin diagnóstico. Faltan el catálogo curricular versionado, su verificación independiente y la demo. Las adecuaciones se aplicarán a intentos reales en F2.

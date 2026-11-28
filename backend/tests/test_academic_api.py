@@ -826,3 +826,104 @@ def test_roster_confirm_reflects_persisted_names(scenario):
                 )
             ).one()
         assert (echoed["first_name"], echoed["last_name"]) == tuple(stored)
+
+
+def test_accommodation_is_validated_and_scoped(scenario):
+    stack, clients, tokens, engine, imports, group, _, _ = _roster_setup(scenario)
+    admin, teacher, teacher2, south = (
+        clients["admin"],
+        clients["teacher"],
+        clients["teacher2"],
+        clients["south"],
+    )
+    ids = scenario[1]
+    north = f"{API}/tenants/{ids['north']}"
+    enrollments = f"{north}/groups/{group['id']}/enrollments"
+    with stack:
+        assert (
+            _import(
+                admin,
+                imports,
+                tokens["admin"],
+                "nie,first_name,last_name\n00123,Ana,Lopez\n",
+                "confirm",
+            ).status_code
+            == 200
+        )
+        listing = teacher.get(enrollments)
+        assert listing.status_code == 200
+        assert listing.json()[0]["accommodation"] == {
+            "extra_time_percent": 0,
+            "read_aloud": False,
+        }
+        student_id = listing.json()[0]["student_id"]
+        target = f"{enrollments}/{student_id}/accommodation"
+
+        updated = teacher.put(
+            target,
+            json={"extra_time_percent": 25, "read_aloud": True},
+            headers=write_headers(tokens["teacher"]),
+        )
+        assert updated.status_code == 200
+        assert updated.json()["accommodation"] == {
+            "extra_time_percent": 25,
+            "read_aloud": True,
+        }
+        assert teacher.get(enrollments).json()[0]["accommodation"] == {
+            "extra_time_percent": 25,
+            "read_aloud": True,
+        }
+        with engine.connect() as conn:
+            assert (
+                conn.scalar(
+                    text("SELECT accommodation->>'extra_time_percent' FROM enrollments")
+                )
+                == "25"
+            )
+
+        diagnosis = teacher.put(
+            target,
+            json={
+                "extra_time_percent": 25,
+                "read_aloud": True,
+                "diagnosis": "private",
+            },
+            headers=write_headers(tokens["teacher"]),
+        )
+        assert diagnosis.status_code == 422
+        over = teacher.put(
+            target,
+            json={"extra_time_percent": 101, "read_aloud": False},
+            headers=write_headers(tokens["teacher"]),
+        )
+        assert over.status_code == 422
+        no_csrf = teacher.put(
+            target,
+            json={"extra_time_percent": 10, "read_aloud": False},
+            headers={"Origin": ORIGIN},
+        )
+        assert no_csrf.status_code == 403
+        assert no_csrf.json()["code"] == "invalid_csrf"
+        not_owner = teacher2.put(
+            target,
+            json={"extra_time_percent": 10, "read_aloud": False},
+            headers=write_headers(tokens["teacher2"]),
+        )
+        assert not_owner.status_code == 403
+        denied_read = teacher2.get(enrollments)
+        assert denied_read.status_code == 403
+        cross_tenant = south.put(
+            target,
+            json={"extra_time_percent": 10, "read_aloud": False},
+            headers=write_headers(tokens["south"]),
+        )
+        assert cross_tenant.status_code == 404
+        assert cross_tenant.json()["code"] == "tenant_not_found"
+
+        with engine.connect() as conn:
+            assert (
+                conn.scalar(
+                    text("SELECT accommodation->>'extra_time_percent' FROM enrollments")
+                )
+                == "25"
+            )

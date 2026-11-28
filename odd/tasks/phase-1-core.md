@@ -15,7 +15,7 @@ Runners: pytest/Ruff on real PostgreSQL; TypeScript/Oxlint/Vite and Playwright f
 - [x] T1 · S1–S3 · inline: initial Alembic identity and tenant schema, locked dependencies and isolated PostgreSQL tests, commit `d405c4d`. RED/GREEN and independent verification passed; native review approved and acknowledged. Risk: items 1 and 5 (migration and dependencies).
 - [x] T2 · S2–S3 · inline: staff sessions, CSRF, revocation, rate limits and tenant RBAC. `5a208d9` + `9900a8f`; independent verification and 20 PostgreSQL tests passed; native approval acknowledged. Risk: items 2 and 3 (security and health startup compatibility).
 - [ ] T3 · S3–S4 · inline: group/subject migration and API verified; roster CSV preview/confirm implemented; membership administration, independent verification of the roster slice and native review of new commits still pending. Risk: items 1 and 2 (persisted data and isolation).
-- [ ] T4 · S5–S6 · inline: validated accommodations and versioned curriculum. Risk: items 1 and 2 (persisted data and access).
+- [ ] T4 · S5–S6 · inline: accommodations implemented and tested (34 backend tests); versioned curriculum, independent verification of accommodations and native review pending. Risk: items 1 and 2 (persisted data and access).
 - [ ] T5 · S7 · inline: Compose and CI, synthetic demo and manual checks before integration. Risk: item 5 (environment and CI).
 
 ## Log
@@ -63,3 +63,6 @@ Added migration `0004_roster` for tenant students and group enrollments, with un
 
 ### L13 — Roster correction
 Independent verification found one blocker: confirm echoed corrected names while the upsert only updated the external identifier, so the database kept old names. The upsert now updates first and last names, and the response matches persisted state. Also mapped standard-library CSV field-limit errors to a 422 validation response instead of an unhandled 500. Integrated the verifier's preview/atomicity, cross-tenant, role and persisted-name probes plus the oversized-field regression. The documented header behavior now matches the case-insensitive parser.
+
+### L14 — T4 accommodations
+Added `0005_accommodations`, a JSONB `accommodation` column on enrollments defaulting to `{}` with an object-type check. Added enrollment listing and accommodation updates for `extra_time_percent` (0–100) and `read_aloud`; extra fields such as diagnosis are rejected. Admin and the owning teacher can edit; admin and director can read. The migration and API tests cover defaults, persistence, invalid payloads, CSRF, ownership, cross-tenant paths, and downgrade preservation. F1 stores the configuration; applying it to a real attempt is F2. The versioned curriculum, an independent verification of this slice, and native review of the new commits remain pending.

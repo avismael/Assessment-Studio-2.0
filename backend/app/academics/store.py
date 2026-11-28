@@ -1,3 +1,4 @@
+import json
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -20,6 +21,15 @@ class Group:
     grade: str
     section: str
     owner_user_id: UUID
+
+
+@dataclass(frozen=True)
+class Enrollment:
+    student_id: UUID
+    external_id: str
+    first_name: str
+    last_name: str
+    accommodation: dict
 
 
 def subjects(conn: Connection, tenant_id: UUID) -> list[Subject]:
@@ -73,6 +83,86 @@ def groups(
         {"tenant": tenant_id, "owner": owner_user_id},
     )
     return [Group(*row) for row in rows]
+
+
+def enrollments(conn: Connection, tenant_id: UUID, group_id: UUID) -> list[Enrollment]:
+    rows = conn.execute(
+        text("""
+            SELECT e.student_id, s.external_id, s.first_name, s.last_name,
+                   e.accommodation
+            FROM enrollments AS e
+            JOIN students AS s
+              ON s.tenant_id = e.tenant_id AND s.id = e.student_id
+            WHERE e.tenant_id = :tenant AND e.group_id = :group
+            ORDER BY s.last_name, s.first_name, s.external_id
+        """),
+        {"tenant": tenant_id, "group": group_id},
+    )
+    return [
+        Enrollment(
+            student_id=row.student_id,
+            external_id=row.external_id,
+            first_name=row.first_name,
+            last_name=row.last_name,
+            accommodation=row.accommodation,
+        )
+        for row in rows
+    ]
+
+
+def enrollment(
+    conn: Connection, tenant_id: UUID, group_id: UUID, student_id: UUID
+) -> Enrollment | None:
+    row = conn.execute(
+        text("""
+            SELECT e.student_id, s.external_id, s.first_name, s.last_name,
+                   e.accommodation
+            FROM enrollments AS e
+            JOIN students AS s
+              ON s.tenant_id = e.tenant_id AND s.id = e.student_id
+            WHERE e.tenant_id = :tenant
+              AND e.group_id = :group
+              AND e.student_id = :student
+        """),
+        {"tenant": tenant_id, "group": group_id, "student": student_id},
+    ).one_or_none()
+    return (
+        Enrollment(
+            student_id=row.student_id,
+            external_id=row.external_id,
+            first_name=row.first_name,
+            last_name=row.last_name,
+            accommodation=row.accommodation,
+        )
+        if row
+        else None
+    )
+
+
+def set_accommodation(
+    conn: Connection,
+    tenant_id: UUID,
+    group_id: UUID,
+    student_id: UUID,
+    accommodation: dict,
+) -> bool:
+    row = conn.execute(
+        text("""
+            UPDATE enrollments
+            SET accommodation = CAST(:accommodation AS jsonb)
+            WHERE tenant_id = :tenant
+              AND group_id = :group
+              AND student_id = :student
+            RETURNING student_id
+        """),
+        {
+            "tenant": tenant_id,
+            "group": group_id,
+            "student": student_id,
+            "accommodation": json.dumps(accommodation, separators=(",", ":")),
+        },
+    ).one_or_none()
+    return row is not None
 
 
 def group_for_import(conn: Connection, tenant_id: UUID, group_id: UUID) -> Group | None:
