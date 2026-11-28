@@ -19,6 +19,7 @@ PASSWORD = "synthetic test credential"
 ASSESSMENT_FIELDS = {"id", "subject_id", "name", "created_at"}
 SUMMARY_FIELDS = ASSESSMENT_FIELDS | {"latest_version", "latest_status"}
 VERSION_FIELDS = {
+    "id",
     "assessment_id",
     "assessment_name",
     "version",
@@ -1302,3 +1303,54 @@ def test_max_points_precision_and_duplicate_question_rejected(scenario) -> None:
                 conn.execute(text("SELECT count(*) FROM exam_versions")).scalar_one()
                 == 0
             )
+
+
+def test_version_view_exposes_exam_version_id_for_assignments(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with TestClient(app, base_url=ORIGIN) as teacher:
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        question = make_question(teacher, csrf, ids["north"], ids["math"])
+        assessment = create_assessment(teacher, csrf, ids["north"], ids["math"])
+        created = create_version(
+            teacher,
+            csrf,
+            ids["north"],
+            assessment["id"],
+            [
+                {
+                    "question_version_id": question["version_id"],
+                    "position": 0,
+                    "max_points": "2.50",
+                }
+            ],
+        )
+        with engine.connect() as conn:
+            stored = conn.execute(
+                text(
+                    "SELECT id FROM exam_versions "
+                    "WHERE assessment_id = :assessment AND version = 1"
+                ),
+                {"assessment": assessment["id"]},
+            ).scalar_one()
+        assert created["id"] == str(stored)
+
+        published = publish(teacher, csrf, ids["north"], assessment["id"], 1)
+        assert published.status_code == 200, published.text
+        assert published.json()["id"] == str(stored)
+
+        read = teacher.get(f"{assessments(ids['north'])}/{assessment['id']}/versions/1")
+        assert read.status_code == 200, read.text
+        assert read.json()["id"] == str(stored)
+
+        assignment = teacher.post(
+            assignments(ids["north"]),
+            json={
+                "group_id": str(ids["group_teacher"]),
+                "exam_version_id": created["id"],
+                **window(),
+            },
+            headers=headers(csrf),
+        )
+        assert assignment.status_code == 201, assignment.text
+        assert assignment.json()["exam_version_id"] == created["id"]
+        assert "answer_key" not in str(read.json())

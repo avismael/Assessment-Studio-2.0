@@ -89,6 +89,7 @@ class VersionItemView(BaseModel):
 
 
 class VersionView(BaseModel):
+    id: UUID
     assessment_id: UUID
     assessment_name: str
     version: int
@@ -188,6 +189,7 @@ def summary_view(row: store.AssessmentSummary) -> dict[str, Any]:
 def version_view(conn, tenant_id: UUID, row: store.Version) -> dict[str, Any]:
     items = store.version_items(conn, tenant_id, row.id)
     return VersionView(
+        id=row.id,
         assessment_id=row.assessment_id,
         assessment_name=row.assessment_name,
         version=row.version,
