@@ -150,3 +150,23 @@ corresponde a F2.
 
 Con PostgreSQL descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_curriculum_migration.py tests/test_curriculum_api.py`.
+
+## Probar F1 con datos sintéticos
+
+Usá una base descartable, nunca una con datos reales. Después de
+`alembic upgrade head`, desde `backend/`:
+
+```sh
+SEED_DEMO=1 DATABASE_URL='postgresql+psycopg://…' \
+  uv run --locked python scripts/seed_demo.py
+```
+
+El script imprime una contraseña aleatoria, los dos IDs de institución y los
+usuarios `admin@demo.test`, `docente@demo.test`, `direccion@demo.test` y
+`admin.sur@demo.test`. Crea dos instituciones aisladas, materia, grupo,
+estudiantes con NIE `00123`/`00124`, adecuaciones y un currículo de ejemplo.
+No crea datos reales ni se ejecuta sin `SEED_DEMO=1`.
+
+Con `uv run --locked uvicorn app.main:app --host 127.0.0.1` podés abrir
+`http://127.0.0.1:8000/docs`, iniciar sesión con el ID de institución y probar
+las rutas. La interfaz web de F1 todavía no existe; esta es una vista de API.
