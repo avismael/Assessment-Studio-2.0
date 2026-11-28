@@ -116,3 +116,31 @@ administrador hasta que exista asignación docente; retirar una membresía
 invalida el acceso en la siguiente solicitud, pero la administración de
 membresías aún no existe. Al implementarla, deberá revocar las sesiones
 explícitamente.
+
+### Currículo versionado
+
+La revisión `0006_curriculum` añade el catálogo mínimo por institución:
+`curriculum_versions` (materia, etiqueta y versión 1–999, única por institución
+y materia), `curriculum_units`, `curriculum_objectives` y
+`curriculum_indicators`. Las claves foráneas compuestas impiden enlazar
+registros de otra institución. No guarda datos personales ni de diagnóstico.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /curriculum` | Cualquier miembro con sesión vigente. |
+| `POST /curriculum` | Administrador. `409 curriculum_version_exists` si la versión ya existe; `404 subject_not_found` si la materia es de otra institución. |
+| `GET /curriculum/{version_id}` | Cualquier miembro con sesión vigente; devuelve unidades con sus objetivos e indicadores. |
+| `POST /curriculum/{version_id}/units` | Administrador. `409 unit_exists` si el código se repite en la versión. |
+| `POST /curriculum/units/{unit_id}/objectives` | Administrador. |
+| `POST /curriculum/objectives/{objective_id}/indicators` | Administrador. |
+
+Los cuerpos admiten `label` (1–100), `version` (1–999), `code`
+(`^[A-Z0-9-]{1,32}$`), `name` (1–160), `statement` (1–500) y `position`
+(0–999); un campo extra devuelve `422`. Un padre de otra institución o
+inexistente devuelve el mismo `404` que un identificador desconocido. Las
+escrituras exigen `Origin` exacto y `X-CSRF-Token` de la sesión. F1 solo da de
+alta el catálogo: no hay edición ni borrado, y referenciar la versión desde un
+ítem de examen corresponde a F2.
+
+Con PostgreSQL descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_curriculum_migration.py tests/test_curriculum_api.py`.
