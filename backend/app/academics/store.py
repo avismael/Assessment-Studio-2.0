@@ -75,6 +75,85 @@ def groups(
     return [Group(*row) for row in rows]
 
 
+def group_for_import(conn: Connection, tenant_id: UUID, group_id: UUID) -> Group | None:
+    row = conn.execute(
+        text("""
+            SELECT id, subject_id, school_year, grade, section, owner_user_id
+            FROM groups
+            WHERE tenant_id = :tenant AND id = :group
+        """),
+        {"tenant": tenant_id, "group": group_id},
+    ).one_or_none()
+    return Group(*row) if row else None
+
+
+def students_by_external_id(
+    conn: Connection, tenant_id: UUID, external_ids: list[str]
+) -> dict[str, UUID]:
+    if not external_ids:
+        return {}
+    rows = conn.execute(
+        text(
+            "SELECT external_id, id FROM students "
+            "WHERE tenant_id = :tenant AND external_id = ANY(:ids)"
+        ),
+        {"tenant": tenant_id, "ids": external_ids},
+    )
+    return {external_id: student_id for external_id, student_id in rows}
+
+
+def enrolled_student_ids(
+    conn: Connection, tenant_id: UUID, group_id: UUID
+) -> set[UUID]:
+    return set(
+        conn.scalars(
+            text(
+                "SELECT student_id FROM enrollments "
+                "WHERE tenant_id = :tenant AND group_id = :group"
+            ),
+            {"tenant": tenant_id, "group": group_id},
+        )
+    )
+
+
+def upsert_student(
+    conn: Connection,
+    tenant_id: UUID,
+    external_id: str,
+    first_name: str,
+    last_name: str,
+) -> tuple[UUID, bool]:
+    row = conn.execute(
+        text("""
+            INSERT INTO students (id, tenant_id, external_id, first_name, last_name)
+            VALUES (gen_random_uuid(), :tenant, :external, :first, :last)
+            ON CONFLICT (tenant_id, external_id) DO UPDATE
+                SET external_id = EXCLUDED.external_id
+            RETURNING id, (xmax = 0) AS inserted
+        """),
+        {
+            "tenant": tenant_id,
+            "external": external_id,
+            "first": first_name,
+            "last": last_name,
+        },
+    ).one()
+    return row.id, bool(row.inserted)
+
+
+def enroll(conn: Connection, tenant_id: UUID, group_id: UUID, student_id: UUID) -> bool:
+    row = conn.execute(
+        text("""
+            INSERT INTO enrollments (id, tenant_id, group_id, student_id)
+            VALUES (gen_random_uuid(), :tenant, :group, :student)
+            ON CONFLICT (tenant_id, group_id, student_id) DO NOTHING
+            RETURNING id
+        """),
+        {"tenant": tenant_id, "group": group_id, "student": student_id},
+    ).one_or_none()
+    return row is not None
+
+
 def create_group(
     conn: Connection,
     tenant_id: UUID,

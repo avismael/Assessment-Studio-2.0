@@ -87,6 +87,18 @@ modelo de asignación por recurso todavía no existe. Las invitaciones,
 membresías administradas, nóminas y la demo web siguen pendientes. Un grupo
 duplicado con la misma materia, año, grado y sección no está bloqueado aún.
 
+### Nómina CSV
+
+`POST /api/v1/tenants/{tenant_id}/groups/{group_id}/imports?mode=preview|confirm`
+recibe un cuerpo `text/csv` UTF-8 con cabecera exacta
+`nie,first_name,last_name`, hasta 1000 filas y 1 MiB. El NIE se conserva como
+texto, incluidos los ceros iniciales. `preview` no escribe y señala filas
+inválidas o duplicadas; `confirm` con cualquier error devuelve `422` sin
+escribir nada. La confirmación es una sola transacción e idempotente:
+repetirla no duplica estudiantes ni inscripciones. Docente y administrador
+pueden importar; el docente solo en un grupo propio. El resto de roles recibe
+`403`.
+
 Limitaciones conocidas de este corte: el listado devuelve hasta 200 grupos sin
 paginación; un grupo creado por administrador queda a nombre de ese
 administrador hasta que exista asignación docente; retirar una membresía

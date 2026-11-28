@@ -1,11 +1,11 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
-from app.academics import domain, store
+from app.academics import domain, roster, store
 from app.auth.api import (
     StaffHTTPError,
     StaffRoute,
@@ -45,6 +45,30 @@ class GroupView(BaseModel):
     school_year: int
     grade: str
     section: str
+
+
+class ImportRowView(BaseModel):
+    line: int
+    nie: str
+    first_name: str
+    last_name: str
+    status: Literal["new", "existing", "already_enrolled", "enrolled", "invalid"]
+    errors: tuple[str, ...]
+
+
+class ImportSummary(BaseModel):
+    rows: int
+    valid: int
+    errors: int
+    new_students: int
+    enrolled: int
+    already_enrolled: int
+
+
+class ImportResult(BaseModel):
+    mode: Literal["preview", "confirm"]
+    rows: list[ImportRowView]
+    summary: ImportSummary
 
 
 router = APIRouter(
@@ -163,3 +187,115 @@ def create_group(
         grade=group.grade,
         section=group.section,
     )
+
+
+def _group_for_staff(conn, staff: Staff, group_id: UUID):
+    group = store.group_for_import(conn, staff.tenant_id, group_id)
+    if group is None:
+        raise StaffHTTPError(404, "group_not_found", "Group not found")
+    if "admin" not in staff.roles and group.owner_user_id != staff.user_id:
+        raise forbidden()
+    return group
+
+
+def _annotate(conn, tenant_id: UUID, group_id: UUID, rows):
+    existing = store.students_by_external_id(
+        conn, tenant_id, [row.nie for row in rows if not row.errors]
+    )
+    enrolled = store.enrolled_student_ids(conn, tenant_id, group_id)
+    for row in rows:
+        if row.errors:
+            row.status = "invalid"
+        elif row.nie in existing:
+            row.status = (
+                "already_enrolled" if existing[row.nie] in enrolled else "existing"
+            )
+        else:
+            row.status = "new"
+    return existing, enrolled
+
+
+def _rows_view(rows) -> list[ImportRowView]:
+    return [
+        ImportRowView(
+            line=row.line,
+            nie=row.nie,
+            first_name=row.first_name,
+            last_name=row.last_name,
+            status=row.status,
+            errors=tuple(row.errors),
+        )
+        for row in rows
+    ]
+
+
+@router.post("/groups/{group_id}/imports")
+async def import_roster(
+    tenant_id: UUID,
+    group_id: UUID,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+    mode: Literal["preview", "confirm"] = Query(),
+) -> ImportResult:
+    staff = scoped_staff(tenant_id, context[0])
+    require_origin(request)
+    require_csrf(request, context[1])
+    if not domain.can_manage_groups(staff.roles):
+        raise forbidden()
+    content_type = request.headers.get("content-type", "").split(";")[0].strip().lower()
+    if content_type != "text/csv":
+        raise StaffHTTPError(400, "invalid_import", "Content-Type text/csv required")
+    try:
+        rows = roster.parse(await request.body())
+    except roster.RosterError as error:
+        raise StaffHTTPError(422, "invalid_import", str(error)) from None
+
+    if mode == "preview":
+        with auth_engine(request).connect() as conn:
+            _group_for_staff(conn, staff, group_id)
+            _annotate(conn, staff.tenant_id, group_id, rows)
+        valid = sum(not row.errors for row in rows)
+        return ImportResult(
+            mode=mode,
+            rows=_rows_view(rows),
+            summary=ImportSummary(
+                rows=len(rows),
+                valid=valid,
+                errors=len(rows) - valid,
+                new_students=sum(row.status == "new" for row in rows),
+                enrolled=0,
+                already_enrolled=sum(row.status == "already_enrolled" for row in rows),
+            ),
+        )
+
+    with auth_engine(request).begin() as conn:
+        _group_for_staff(conn, staff, group_id)
+        _annotate(conn, staff.tenant_id, group_id, rows)
+        if any(row.errors for row in rows):
+            raise StaffHTTPError(422, "import_invalid", "Roster contains invalid rows")
+        created = 0
+        enrolled = 0
+        for row in rows:
+            student_id, is_new = store.upsert_student(
+                conn,
+                staff.tenant_id,
+                row.nie,
+                row.first_name,
+                row.last_name,
+            )
+            created += int(is_new)
+            enrolled_now = store.enroll(conn, staff.tenant_id, group_id, student_id)
+            enrolled += int(enrolled_now)
+            row.status = "enrolled" if enrolled_now else "already_enrolled"
+        return ImportResult(
+            mode=mode,
+            rows=_rows_view(rows),
+            summary=ImportSummary(
+                rows=len(rows),
+                valid=len(rows),
+                errors=0,
+                new_students=created,
+                enrolled=enrolled,
+                already_enrolled=len(rows) - enrolled,
+            ),
+        )

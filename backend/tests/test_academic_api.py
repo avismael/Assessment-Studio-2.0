@@ -415,3 +415,135 @@ def test_revocation_is_tenant_bound(scenario):
             headers=write_headers(csrf),
         )
         assert denied.status_code == 401
+
+
+ROSTER = "nie,first_name,last_name\n00123,Ana,López\n00124,Luis,Pérez\n"
+
+
+def test_roster_preview_confirm_and_retry_preserve_nie(scenario):
+    app, ids, users, engine = scenario
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher2 = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin_csrf = login(admin, users["admin"], ids["north"])
+        teacher_csrf = login(teacher, users["teacher"], ids["north"])
+        teacher2_csrf = login(teacher2, users["teacher2"], ids["north"])
+        north = f"{API}/tenants/{ids['north']}"
+        subject = admin.post(
+            f"{north}/subjects",
+            json={"code": "MATH", "name": "Mathematics"},
+            headers=write_headers(admin_csrf),
+        ).json()
+        group_id = teacher.post(
+            f"{north}/groups",
+            json={
+                "subject_id": subject["id"],
+                "school_year": 2026,
+                "grade": "7",
+                "section": "A",
+            },
+            headers=write_headers(teacher_csrf),
+        ).json()["id"]
+        imports = f"{north}/groups/{group_id}/imports"
+        csv_headers = {"Content-Type": "text/csv"}
+
+        preview = teacher.post(
+            imports + "?mode=preview",
+            content=ROSTER.encode(),
+            headers=write_headers(teacher_csrf) | csv_headers,
+        )
+        assert preview.status_code == 200
+        assert preview.json()["summary"] == {
+            "rows": 2,
+            "valid": 2,
+            "errors": 0,
+            "new_students": 2,
+            "enrolled": 0,
+            "already_enrolled": 0,
+        }
+        assert [row["status"] for row in preview.json()["rows"]] == ["new", "new"]
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM students")) == 0
+
+        confirm = teacher.post(
+            imports + "?mode=confirm",
+            content=ROSTER.encode(),
+            headers=write_headers(teacher_csrf) | csv_headers,
+        )
+        assert confirm.status_code == 200
+        assert confirm.json()["summary"] == {
+            "rows": 2,
+            "valid": 2,
+            "errors": 0,
+            "new_students": 2,
+            "enrolled": 2,
+            "already_enrolled": 0,
+        }
+        with engine.connect() as conn:
+            assert conn.execute(
+                text("SELECT external_id FROM students ORDER BY external_id")
+            ).scalars().all() == ["00123", "00124"]
+            assert conn.scalar(text("SELECT count(*) FROM enrollments")) == 2
+
+        retry = teacher.post(
+            imports + "?mode=confirm",
+            content=ROSTER.encode(),
+            headers=write_headers(teacher_csrf) | csv_headers,
+        )
+        assert retry.status_code == 200
+        assert retry.json()["summary"] == {
+            "rows": 2,
+            "valid": 2,
+            "errors": 0,
+            "new_students": 0,
+            "enrolled": 0,
+            "already_enrolled": 2,
+        }
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM enrollments")) == 2
+
+        duplicate = "nie,first_name,last_name\n00123,Ana,López\n00123,Otra,Persona\n"
+        duplicate_preview = teacher.post(
+            imports + "?mode=preview",
+            content=duplicate.encode(),
+            headers=write_headers(teacher_csrf) | csv_headers,
+        )
+        assert duplicate_preview.status_code == 200
+        assert duplicate_preview.json()["rows"][1]["errors"] == ["duplicate_nie"]
+        assert duplicate_preview.json()["summary"]["errors"] == 1
+        duplicate_confirm = teacher.post(
+            imports + "?mode=confirm",
+            content=duplicate.encode(),
+            headers=write_headers(teacher_csrf) | csv_headers,
+        )
+        assert duplicate_confirm.status_code == 422
+        assert duplicate_confirm.json()["code"] == "import_invalid"
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM students")) == 2
+            assert conn.scalar(text("SELECT count(*) FROM enrollments")) == 2
+
+        denied = teacher2.post(
+            imports + "?mode=confirm",
+            content=ROSTER.encode(),
+            headers=write_headers(teacher2_csrf) | csv_headers,
+        )
+        assert denied.status_code == 403
+
+        no_csrf = teacher.post(
+            imports + "?mode=preview",
+            content=ROSTER.encode(),
+            headers={"Origin": ORIGIN} | csv_headers,
+        )
+        assert no_csrf.status_code == 403
+        assert no_csrf.json()["code"] == "invalid_csrf"
+
+        admin_import = admin.post(
+            imports + "?mode=confirm",
+            content="nie,first_name,last_name\n00125,Carla,Rivas\n".encode(),
+            headers=write_headers(admin_csrf) | csv_headers,
+        )
+        assert admin_import.status_code == 200
+        assert admin_import.json()["summary"]["enrolled"] == 1
+        with engine.connect() as conn:
+            assert conn.scalar(text("SELECT count(*) FROM enrollments")) == 3
