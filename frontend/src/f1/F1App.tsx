@@ -8,6 +8,7 @@ import { AcceptInvitation } from "./AcceptInvitation";
 import { Dashboard } from "./Dashboard";
 import { TeacherWorkspace } from "../f2/teacher/TeacherWorkspace";
 import { LivePanel } from "../f3/LivePanel";
+import { AiWorkspace } from "../f4/AiWorkspace";
 import { LoginScreen } from "./LoginScreen";
 
 export function F1App() {
@@ -66,6 +67,10 @@ export function F1App() {
 
   if (pathname.startsWith("/app/f3")) {
     return <LivePanel session={session} />;
+  }
+
+  if (pathname.startsWith("/app/f4")) {
+    return <AiWorkspace session={session} />;
   }
 
   return (
