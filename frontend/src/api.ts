@@ -236,6 +236,19 @@ export function listSubjects(tenantId: string): Promise<Subject[]> {
   return request<Subject[]>(`${tenantPath(tenantId)}/subjects`);
 }
 
+export interface SubjectInput {
+  code: string;
+  name: string;
+}
+
+export function createSubject(tenantId: string, input: SubjectInput): Promise<Subject> {
+  return request<Subject>(`${tenantPath(tenantId)}/subjects`, {
+    method: "POST",
+    json: input,
+    csrf: true,
+  });
+}
+
 export function listGroups(tenantId: string): Promise<Group[]> {
   return request<Group[]>(`${tenantPath(tenantId)}/groups`);
 }

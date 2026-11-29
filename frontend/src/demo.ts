@@ -45,6 +45,10 @@ export function canManageGroups(roles: string[]): boolean {
   return roles.includes("admin") || roles.includes("teacher");
 }
 
+export function canManageSubjects(roles: string[]): boolean {
+  return roles.includes("admin");
+}
+
 export function canManageCurriculum(roles: string[]): boolean {
   return roles.includes("admin");
 }

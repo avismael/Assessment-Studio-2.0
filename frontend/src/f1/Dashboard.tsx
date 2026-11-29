@@ -7,6 +7,7 @@ import type { Group, Session, Subject } from "../api";
 import {
   canManageCurriculum,
   canManageGroups,
+  canManageSubjects,
   canManageInvitations,
   canReadAllGroups,
   roleLabel,
@@ -18,9 +19,11 @@ import { CurriculumPanel } from "./CurriculumPanel";
 import { GroupsPanel } from "./GroupsPanel";
 import { InvitationsPanel } from "./InvitationsPanel";
 import { RosterPanel } from "./RosterPanel";
+import { SubjectsPanel } from "./SubjectsPanel";
 import { ApiErrorAlert } from "./shared";
 
 const baseTabs = [
+  { id: "subjects", label: "Materias" },
   { id: "groups", label: "Grupos" },
   { id: "roster", label: "Nómina" },
   { id: "accommodations", label: "Adecuaciones" },
@@ -128,6 +131,14 @@ export function Dashboard({
     setLoading(true);
     setRevision((current) => current + 1);
   }, []);
+
+  function handleSubjectCreated(created: Subject) {
+    setSubjects((current) => {
+      const next = current.filter((subject) => subject.id !== created.id);
+      return [...next, created].sort((a, b) => a.name.localeCompare(b.name, "es"));
+    });
+    setRevision((current) => current + 1);
+  }
 
   function handleGroupCreated(created: Group) {
     setSelectedGroupId(created.id);
@@ -256,6 +267,15 @@ export function Dashboard({
           tabIndex={0}
           className="pt-2"
         >
+          {activeTab === "subjects" ? (
+            <SubjectsPanel
+              tenantId={session.tenant_id}
+              subjects={subjects}
+              loading={loading}
+              canManage={canManageSubjects(session.roles)}
+              onCreated={handleSubjectCreated}
+            />
+          ) : null}
           {activeTab === "groups" ? (
             <GroupsPanel
               tenantId={session.tenant_id}
