@@ -15,7 +15,7 @@ F6 agrega libro por período con políticas versionadas, indicadores de ítem y 
 - Acierto dicotómico = correctas / respondidas; parcial = puntos / máximos. Se muestran ambos cuando corresponde, y los distractores cuentan por opción (múltiple puede superar 100 %).
 - Discriminación: correlación ítem-total corregida (excluye el ítem), sólo con `n >= 10` y varianza del ítem mayor que cero. No se afirma que una clave esté mal por una discriminación negativa; se marca para revisión.
 - Alfa de Cronbach: `K/(K-1)*(1 - sum(var ítems)/var total)`, sólo con `K >= 2`, varianza total mayor que cero y `n >= 20`. En muestras chicas se oculta y se advierte inestabilidad. Nunca se presenta como prueba de validez.
-- Dificultad: `1 - p`, con umbral de referencia configurable (por defecto 35 %) y sin juicio definitivo.
+- Dificultad: proporción de acierto (`p`); menor valor = ítem más difícil. El umbral de referencia (por defecto 35 %) marca «difícil» y nunca es un juicio definitivo.
 
 ## Libro y políticas
 
