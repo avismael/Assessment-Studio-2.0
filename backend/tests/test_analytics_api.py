@@ -206,6 +206,7 @@ def make_question(
     body,
     answer_key,
     question_type: str = "single_choice",
+    points: str = "5.00",
 ) -> str:
     response = client.post(
         f"{API}/tenants/{tenant_id}/questions",
@@ -213,7 +214,7 @@ def make_question(
             "subject_id": str(subject_id),
             "type": question_type,
             "stem": f"Synthetic item {uuid4().hex[:6]}",
-            "points": "5.00",
+            "points": points,
             "bloom": "apply",
             "difficulty": 3,
             "tags": ["synthetic"],
@@ -912,3 +913,46 @@ def test_analytics_marks_negative_discrimination_for_review(scenario) -> None:
         assert "review" in first["flags"]
         assert response.json()["reliability"]["alpha"] is None
         assert response.json()["reliability"]["n"] == 10
+
+
+def test_hard_flag_uses_the_inclusive_reference_threshold(scenario) -> None:
+    app, ids, emails, engine = scenario
+    tenant = ids["north"]
+    with ExitStack() as stack:
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(teacher, emails["teacher"], tenant)
+        question = make_question(
+            teacher,
+            csrf,
+            tenant,
+            ids["math"],
+            body={
+                "options": [
+                    {"id": "a", "text": "Opción A"},
+                    {"id": "b", "text": "Opción B"},
+                ]
+            },
+            answer_key={"correct": "a"},
+            points="20.00",
+        )
+        exam = make_exam(teacher, csrf, ids, [(question, "20.00", "single_choice")])
+        seed_attempt(
+            engine,
+            tenant,
+            exam["assignment"]["id"],
+            ids["student_1"],
+            1,
+            item_rows(
+                exam["version_items"],
+                [{"response": {"option_id": "a"}, "points": 7}],
+            ),
+        )
+        path = (
+            f"{API}/tenants/{tenant}/assignments/{exam['assignment']['id']}/analytics"
+        )
+        response = teacher.get(path)
+        assert response.status_code == 200, response.text
+        item = response.json()["items"][0]
+        assert item["partial_rate"] == 0.35
+        assert item["difficulty"] == 0.35
+        assert item["flags"] == ["hard"]

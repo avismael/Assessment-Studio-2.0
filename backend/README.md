@@ -783,7 +783,7 @@ Indicadores por ítem: `correct_rate` (solo tipos dicotómicos), `partial_rate`
 (puntos/máximos sobre respondidas), `difficulty` (proporción de logro; menor es
 más difícil), `answered`, `distractors` (solo selección simple y múltiple; en
 múltiple la suma de porcentajes puede superar 1), `discrimination` y `flags`
-(`hard` si la proporción de logro es menor que 0.35; `review` si la
+(`hard` si la proporción de logro es menor o igual que 0.35; `review` si la
 discriminación es negativa). Con `selected`, la muestra es el intento indicado y
 `missing` es 0. La discriminación es la correlación ítem-total
 corregida y solo se calcula con `n >= 10`, al menos dos ítems y varianza del
@@ -827,12 +827,20 @@ todas las celdas.
 ### Repaso de ítems difíciles (ANA-02)
 
 `POST /assignments/{assignment_id}/review-draft` (docente propietario) recibe
-`{item_ids}` con identificadores de la versión publicada actual, crea una
-**evaluación borrador nueva** del mismo tipo de materia que referencia las
-mismas versiones de pregunta con sus máximos y devuelve
-`{draft_id, review_draft_id, item_count}`. No copia claves, no publica nada y
-es idempotente por asignación: la segunda solicitud devuelve el borrador
-existente sin crear filas. Administración recibe `403`; otro docente `404`.
+`{item_ids}` con identificadores de la versión publicada actual, valida la
+selección y crea una **evaluación borrador nueva** del mismo tipo de materia que
+referencia las mismas versiones de pregunta con sus máximos. Devuelve
+`{draft_id, review_draft_id, item_count, item_ids}`, donde `item_ids` son los
+identificadores de la versión fuente realmente referenciados, en el orden de
+posición del examen. No copia claves y no publica nada.
+
+La identidad del borrador es la selección normalizada: `review_drafts` guarda
+un `selection_hash` SHA-256 determinista y la unicidad es `(institución,
+asignación, selection_hash)`. La misma selección, en cualquier orden, es
+idempotente y devuelve el mismo borrador; una selección distinta crea otra
+evaluación borrador y otra fila, y el borrador anterior conserva su selección.
+Una selección inválida se rechaza con `422` aunque ya exista un borrador para la
+asignación. Administración recibe `403`; otro docente `404`.
 
 Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_analytics_migration.py tests/test_analytics_api.py tests/test_analytics_guards.py tests/test_gradebook_api.py tests/test_review_draft.py`.

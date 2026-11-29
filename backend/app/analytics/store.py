@@ -240,6 +240,7 @@ class ReviewDraft:
     review_draft_id: UUID
     assessment_id: UUID
     item_count: int
+    selection_hash: str
 
 
 def lock_assignment(conn: Connection, tenant_id: UUID, assignment_id: UUID) -> bool:
@@ -276,16 +277,23 @@ def review_source(
 
 
 def existing_review_draft(
-    conn: Connection, tenant_id: UUID, assignment_id: UUID
+    conn: Connection,
+    tenant_id: UUID,
+    assignment_id: UUID,
+    selection_hash: str,
 ) -> ReviewDraft | None:
     row = conn.execute(
         text("""
-            SELECT id, assessment_id, item_count FROM review_drafts
+            SELECT id, assessment_id, item_count, selection_hash
+            FROM review_drafts
             WHERE tenant_id = :tenant AND assignment_id = :assignment
-            ORDER BY created_at, id
-            LIMIT 1
+              AND selection_hash = :selection_hash
         """),
-        {"tenant": tenant_id, "assignment": assignment_id},
+        {
+            "tenant": tenant_id,
+            "assignment": assignment_id,
+            "selection_hash": selection_hash,
+        },
     ).one_or_none()
     return ReviewDraft(*row) if row else None
 
@@ -297,15 +305,16 @@ def insert_review_draft(
     assessment_id: UUID,
     created_by: UUID,
     item_count: int,
+    selection_hash: str,
 ) -> UUID:
     return conn.execute(
         text("""
             INSERT INTO review_drafts
                 (id, tenant_id, assignment_id, assessment_id, variant_id,
-                 created_by, item_count)
+                 created_by, item_count, selection_hash)
             VALUES
                 (gen_random_uuid(), :tenant, :assignment, :assessment, NULL,
-                 :creator, :item_count)
+                 :creator, :item_count, :selection_hash)
             RETURNING id
         """),
         {
@@ -314,5 +323,35 @@ def insert_review_draft(
             "assessment": assessment_id,
             "creator": created_by,
             "item_count": item_count,
+            "selection_hash": selection_hash,
         },
     ).scalar_one()
+
+
+def review_draft_item_ids(
+    conn: Connection,
+    tenant_id: UUID,
+    assessment_id: UUID,
+    source_exam_version_id: UUID,
+) -> list[UUID]:
+    """Source version item ids actually referenced by a draft assessment."""
+    rows = conn.execute(
+        text("""
+            SELECT src.id
+            FROM exam_versions AS v
+            JOIN version_items AS item
+              ON item.tenant_id = v.tenant_id AND item.exam_version_id = v.id
+            JOIN version_items AS src
+              ON src.tenant_id = item.tenant_id
+             AND src.exam_version_id = :source
+             AND src.question_version_id = item.question_version_id
+            WHERE v.tenant_id = :tenant AND v.assessment_id = :assessment
+            ORDER BY item.position, item.id
+        """),
+        {
+            "tenant": tenant_id,
+            "assessment": assessment_id,
+            "source": source_exam_version_id,
+        },
+    )
+    return [row[0] for row in rows]

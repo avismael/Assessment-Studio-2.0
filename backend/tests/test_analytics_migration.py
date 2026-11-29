@@ -544,10 +544,10 @@ def test_analytics_tables_constraints_and_reversibility() -> None:
             insert_draft = text("""
                 INSERT INTO review_drafts
                     (id, tenant_id, assignment_id, assessment_id, variant_id,
-                     created_by, item_count)
+                     created_by, item_count, selection_hash)
                 VALUES
                     (:id, :tenant, :assignment, :assessment, NULL, :creator,
-                     :item_count)
+                     :item_count, :selection_hash)
             """)
             review = {
                 "id": ids["review_draft"],
@@ -556,13 +556,32 @@ def test_analytics_tables_constraints_and_reversibility() -> None:
                 "assessment": ids["assessment_north"],
                 "creator": ids["owner"],
                 "item_count": 2,
+                "selection_hash": "a" * 64,
             }
             conn.execute(insert_draft, review)
             reject(
                 insert_draft,
-                review | {"id": uuid4()},
+                review | {"id": uuid4(), "assessment": uuid4()},
+                "23505",
+                "uq_review_drafts_tenant_assignment_selection",
+            )
+            reject(
+                insert_draft,
+                review | {"id": uuid4(), "selection_hash": "b" * 64},
                 "23505",
                 "uq_review_drafts_tenant_assignment_assessment",
+            )
+            reject(
+                insert_draft,
+                review | {"id": uuid4(), "selection_hash": "a" * 63},
+                "23514",
+                "ck_review_drafts_selection_hash",
+            )
+            reject(
+                insert_draft,
+                review | {"id": uuid4(), "selection_hash": "Z" * 64},
+                "23514",
+                "ck_review_drafts_selection_hash",
             )
             reject(
                 insert_draft,
@@ -578,7 +597,12 @@ def test_analytics_tables_constraints_and_reversibility() -> None:
             )
             reject(
                 insert_draft,
-                review | {"id": uuid4(), "assessment": uuid4()},
+                review
+                | {
+                    "id": uuid4(),
+                    "assessment": uuid4(),
+                    "selection_hash": "d" * 64,
+                },
                 "23503",
                 "fk_review_drafts_assessment_in_tenant",
             )
@@ -589,6 +613,7 @@ def test_analytics_tables_constraints_and_reversibility() -> None:
                     "id": uuid4(),
                     "tenant": ids["south"],
                     "assignment": ids["assignment_north"],
+                    "selection_hash": "c" * 64,
                 },
                 "23503",
                 "fk_review_drafts_assignment_in_tenant",

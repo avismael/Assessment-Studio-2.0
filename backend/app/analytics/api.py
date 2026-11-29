@@ -155,13 +155,6 @@ def create_review_draft(
         source = store.review_source(conn, staff.tenant_id, assignment_id)
         if source is None or source.group_owner_id != staff.user_id:
             raise StaffHTTPError(404, "assignment_not_found", "Assignment not found")
-        existing = store.existing_review_draft(conn, staff.tenant_id, assignment_id)
-        if existing is not None:
-            return {
-                "draft_id": str(existing.assessment_id),
-                "review_draft_id": str(existing.review_draft_id),
-                "item_count": existing.item_count,
-            }
         items = store.exam_items(conn, staff.tenant_id, source.exam_version_id)
         catalog = {item.id: item for item in items}
         if len(set(data.item_ids)) != len(data.item_ids):
@@ -177,6 +170,24 @@ def create_review_draft(
                 )
             chosen.append(item)
         chosen.sort(key=lambda item: item.position)
+        identifiers = [item.id for item in chosen]
+        selection_hash = domain.selection_hash(identifiers)
+        existing = store.existing_review_draft(
+            conn, staff.tenant_id, assignment_id, selection_hash
+        )
+        if existing is not None:
+            referenced = store.review_draft_item_ids(
+                conn,
+                staff.tenant_id,
+                existing.assessment_id,
+                source.exam_version_id,
+            )
+            return {
+                "draft_id": str(existing.assessment_id),
+                "review_draft_id": str(existing.review_draft_id),
+                "item_count": existing.item_count,
+                "item_ids": [str(item_id) for item_id in referenced],
+            }
         draft = assessments_store.create_assessment(
             conn,
             staff.tenant_id,
@@ -208,6 +219,7 @@ def create_review_draft(
             draft.id,
             staff.user_id,
             len(chosen),
+            selection_hash,
         )
         grading_store.insert_audit_event(
             conn,
@@ -220,8 +232,9 @@ def create_review_draft(
             uuid4(),
             {"assessment_id": str(draft.id), "item_count": len(chosen)},
         )
-    return {
-        "draft_id": str(draft.id),
-        "review_draft_id": str(review_draft_id),
-        "item_count": len(chosen),
-    }
+        return {
+            "draft_id": str(draft.id),
+            "review_draft_id": str(review_draft_id),
+            "item_count": len(chosen),
+            "item_ids": [str(item_id) for item_id in identifiers],
+        }

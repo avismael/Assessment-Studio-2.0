@@ -243,6 +243,7 @@ def upgrade() -> None:
             server_default=sa.func.now(),
         ),
         sa.Column("item_count", sa.Integer(), nullable=False),
+        sa.Column("selection_hash", sa.CHAR(64), nullable=False),
         sa.ForeignKeyConstraint(
             ["tenant_id"], ["tenants.id"], name="fk_review_drafts_tenant"
         ),
@@ -271,8 +272,18 @@ def upgrade() -> None:
             "assessment_id",
             name="uq_review_drafts_tenant_assignment_assessment",
         ),
+        sa.UniqueConstraint(
+            "tenant_id",
+            "assignment_id",
+            "selection_hash",
+            name="uq_review_drafts_tenant_assignment_selection",
+        ),
         sa.CheckConstraint(
             "item_count BETWEEN 1 AND 500", name="ck_review_drafts_item_count"
+        ),
+        sa.CheckConstraint(
+            "selection_hash ~ '^[0-9a-f]{64}$'",
+            name="ck_review_drafts_selection_hash",
         ),
     )
     op.create_index(

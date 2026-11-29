@@ -8,6 +8,7 @@ number, so the UI never presents an invalid index.
 import math
 from dataclasses import dataclass, field
 from decimal import Decimal
+from hashlib import sha256
 from typing import Any
 
 CORRECT_TYPES = frozenset(
@@ -185,7 +186,7 @@ def item_statistics(
         correct = round(exact / count, RATE_DIGITS)
     discrimination, reason = _discrimination(items, item, attempts)
     flags: list[str] = []
-    if partial is not None and partial < HARD_THRESHOLD:
+    if partial is not None and partial <= HARD_THRESHOLD:
         flags.append("hard")
     if discrimination is not None and discrimination < 0:
         flags.append("review")
@@ -240,6 +241,12 @@ def reliability(items: list[ItemSpec], attempts: list[AttemptRecord]) -> dict[st
     alpha = (k / (k - 1)) * (1 - item_variance / total_variance)
     result["alpha"] = round(alpha, RATE_DIGITS)
     return result
+
+
+def selection_hash(item_ids: list[Any]) -> str:
+    """Deterministic digest of the normalized, position-ordered item selection."""
+    payload = ",".join(str(identifier) for identifier in item_ids)
+    return sha256(payload.encode("utf-8")).hexdigest()
 
 
 def _points_text(value: Decimal) -> str:

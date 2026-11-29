@@ -53,13 +53,13 @@ def connect(client: TestClient, path: str):
     """
 
     last_error: BaseException | None = None
-    for _ in range(5):
+    for _ in range(8):
         session = client.websocket_connect(path, headers=ws_headers(client))
         try:
             session.__enter__()
         except concurrent.futures.CancelledError as error:  # pragma: no cover - race
             last_error = error
-            time.sleep(0.02)
+            time.sleep(0.05)
             continue
         try:
             yield session

@@ -1,3 +1,4 @@
+import re
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 from os import environ
@@ -13,7 +14,7 @@ from sqlalchemy import create_engine, text
 API = "/api/v1"
 ORIGIN = "https://demo.example.test"
 PASSWORD = "synthetic test credential"
-DRAFT_FIELDS = {"draft_id", "review_draft_id", "item_count"}
+DRAFT_FIELDS = {"draft_id", "review_draft_id", "item_count", "item_ids"}
 
 
 @pytest.fixture
@@ -246,7 +247,7 @@ def review_draft(client, csrf, tenant, assignment_id, item_ids):
     )
 
 
-def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> None:
+def test_review_draft_selection_is_idempotent_and_distinct(scenario) -> None:
     app, ids, emails, engine = scenario
     tenant = ids["north"]
     with ExitStack() as stack:
@@ -259,7 +260,8 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
         csrf2 = login(teacher2, emails["teacher2"], tenant)
         south_csrf = login(south, emails["south_admin"], ids["south"])
         exam = make_exam(teacher, csrf, ids)
-        selected = [exam["items"][0]["id"], exam["items"][1]["id"]]
+        first, second = exam["items"][0]["id"], exam["items"][1]["id"]
+        selected = [first, second]
         path = (
             f"{API}/tenants/{tenant}/assignments/{exam['assignment_id']}/review-draft"
         )
@@ -267,7 +269,7 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
         for payload in (
             {"item_ids": []},
             {"item_ids": [str(uuid4())]},
-            {"item_ids": [str(selected[0]), str(selected[0])]},
+            {"item_ids": [str(first), str(first)]},
             {},
         ):
             response = teacher.post(path, json=payload, headers=write_headers(csrf))
@@ -275,18 +277,21 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
         assert (
             teacher.post(
                 f"{API}/tenants/{tenant}/assignments/{uuid4()}/review-draft",
-                json={"item_ids": [str(selected[0])]},
+                json={"item_ids": [str(first)]},
                 headers=write_headers(csrf),
             ).status_code
             == 404
         )
 
-        created = review_draft(teacher, csrf, tenant, exam["assignment_id"], selected)
+        # The request order is normalized to the exam position order.
+        created = review_draft(
+            teacher, csrf, tenant, exam["assignment_id"], [second, first]
+        )
         assert created.status_code == 201, created.text
-        body = created.json()
-        assert set(body) == DRAFT_FIELDS
-        assert body["item_count"] == 2
-        draft_id = body["draft_id"]
+        first_draft = created.json()
+        assert set(first_draft) == DRAFT_FIELDS
+        assert first_draft["item_count"] == 2
+        assert first_draft["item_ids"] == [str(first), str(second)]
         assert "answer_key" not in created.text
         assert "correct" not in created.text
         assert "hard item" not in created.text
@@ -295,7 +300,8 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
             draft_rows = conn.execute(
                 text(
                     "SELECT assignment_id, assessment_id, variant_id, created_by, "
-                    "item_count FROM review_drafts WHERE tenant_id = :tenant"
+                    "item_count, selection_hash FROM review_drafts "
+                    "WHERE tenant_id = :tenant"
                 ),
                 {"tenant": tenant},
             ).all()
@@ -304,11 +310,11 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
                     "SELECT subject_id, owner_user_id, name FROM assessments "
                     "WHERE tenant_id = :tenant AND id = :id"
                 ),
-                {"tenant": tenant, "id": draft_id},
+                {"tenant": tenant, "id": first_draft["draft_id"]},
             ).one()
             source = conn.execute(
                 text(
-                    "SELECT subject_id, name FROM assessments "
+                    "SELECT subject_id FROM assessments "
                     "WHERE tenant_id = :tenant AND id = :id"
                 ),
                 {"tenant": tenant, "id": exam["assessment_id"]},
@@ -318,7 +324,7 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
                     "SELECT id, version, status, published_at FROM exam_versions "
                     "WHERE tenant_id = :tenant AND assessment_id = :id"
                 ),
-                {"tenant": tenant, "id": draft_id},
+                {"tenant": tenant, "id": first_draft["draft_id"]},
             ).one()
             copied = conn.execute(
                 text(
@@ -334,10 +340,11 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
             ).scalar_one()
         assert len(draft_rows) == 1
         assert str(draft_rows[0].assignment_id) == exam["assignment_id"]
-        assert str(draft_rows[0].assessment_id) == draft_id
+        assert str(draft_rows[0].assessment_id) == first_draft["draft_id"]
         assert draft_rows[0].variant_id is None
         assert draft_rows[0].created_by == ids["teacher"]
         assert draft_rows[0].item_count == 2
+        assert re.fullmatch(r"[0-9a-f]{64}", draft_rows[0].selection_hash)
         assert assessment.owner_user_id == ids["teacher"]
         assert assessment.subject_id == source.subject_id
         assert "Repaso" in assessment.name
@@ -360,34 +367,114 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
         ]
         assert assessment_count == 2
 
-        repeated = review_draft(teacher, csrf, tenant, exam["assignment_id"], selected)
-        assert repeated.status_code == 201, repeated.text
-        assert repeated.json() == body
-        different = review_draft(
-            teacher,
-            csrf,
-            tenant,
-            exam["assignment_id"],
-            [exam["items"][0]["id"]],
+        # The same normalized selection is idempotent in either order.
+        for order in (selected, [second, first]):
+            repeated = review_draft(teacher, csrf, tenant, exam["assignment_id"], order)
+            assert repeated.status_code == 201, repeated.text
+            assert repeated.json() == first_draft
+
+        # Validation runs before idempotency: a bad selection is not hidden
+        # behind the existing draft.
+        assert (
+            review_draft(
+                teacher, csrf, tenant, exam["assignment_id"], [uuid4()]
+            ).status_code
+            == 422
         )
-        assert different.status_code == 201, different.text
-        assert different.json() == body
+
+        only_first = review_draft(teacher, csrf, tenant, exam["assignment_id"], [first])
+        assert only_first.status_code == 201, only_first.text
+        only_first_body = only_first.json()
+        assert only_first_body["item_ids"] == [str(first)]
+        assert only_first_body["item_count"] == 1
+        assert only_first_body["draft_id"] != first_draft["draft_id"]
+        assert only_first_body["review_draft_id"] != first_draft["review_draft_id"]
+
+        only_second = review_draft(
+            teacher, csrf, tenant, exam["assignment_id"], [second]
+        )
+        assert only_second.status_code == 201, only_second.text
+        only_second_body = only_second.json()
+        assert only_second_body["item_ids"] == [str(second)]
+        assert only_second_body["item_count"] == 1
+        assert only_second_body["draft_id"] not in (
+            first_draft["draft_id"],
+            only_first_body["draft_id"],
+        )
+        assert (
+            review_draft(teacher, csrf, tenant, exam["assignment_id"], [first]).json()
+            == only_first_body
+        )
+
         with engine.connect() as conn:
-            assert (
-                conn.execute(
-                    text(
-                        "SELECT count(*) FROM review_drafts WHERE tenant_id = :tenant"
-                    ),
-                    {"tenant": tenant},
-                ).scalar_one()
-                == 1
-            )
+            drafts = conn.execute(
+                text(
+                    "SELECT assessment_id, item_count, selection_hash "
+                    "FROM review_drafts WHERE tenant_id = :tenant"
+                ),
+                {"tenant": tenant},
+            ).all()
+            assert len(drafts) == 3
+            assert len({row.selection_hash for row in drafts}) == 3
+            assert sorted(row.item_count for row in drafts) == [1, 1, 2]
+            assert {str(row.assessment_id) for row in drafts} == {
+                first_draft["draft_id"],
+                only_first_body["draft_id"],
+                only_second_body["draft_id"],
+            }
+            stored = {}
+            for label, draft_id, expected in (
+                ("first", first_draft["draft_id"], [first, second]),
+                ("only_first", only_first_body["draft_id"], [first]),
+                ("only_second", only_second_body["draft_id"], [second]),
+            ):
+                rows = (
+                    conn.execute(
+                        text("""
+                        SELECT src.id
+                        FROM version_items AS item
+                        JOIN exam_versions AS v
+                          ON v.tenant_id = item.tenant_id
+                         AND v.id = item.exam_version_id
+                        JOIN version_items AS src
+                          ON src.tenant_id = item.tenant_id
+                         AND src.exam_version_id = :source
+                         AND src.question_version_id = item.question_version_id
+                        WHERE item.tenant_id = :tenant
+                          AND v.assessment_id = :assessment
+                        ORDER BY item.position
+                    """),
+                        {
+                            "tenant": tenant,
+                            "source": exam["exam_version_id"],
+                            "assessment": draft_id,
+                        },
+                    )
+                    .scalars()
+                    .all()
+                )
+                stored[label] = [str(row) for row in rows]
+                assert stored[label] == [str(item) for item in expected]
+            statuses = conn.execute(
+                text("""
+                    SELECT v.status, v.published_at
+                    FROM exam_versions AS v
+                    JOIN assessments AS a
+                      ON a.tenant_id = v.tenant_id AND a.id = v.assessment_id
+                    WHERE v.tenant_id = :tenant AND a.name LIKE 'Repaso:%'
+                """),
+                {"tenant": tenant},
+            ).all()
+            assert len(statuses) == 3
+            for row in statuses:
+                assert row.status == "draft"
+                assert row.published_at is None
             assert (
                 conn.execute(
                     text("SELECT count(*) FROM assessments WHERE tenant_id = :tenant"),
                     {"tenant": tenant},
                 ).scalar_one()
-                == 2
+                == 4
             )
 
         assert (
@@ -415,15 +502,13 @@ def test_review_draft_is_idempotent_and_copies_question_versions(scenario) -> No
             == 404
         )
         assert (
-            teacher.post(
-                path, json={"item_ids": [str(selected[0])]}, headers={}
-            ).status_code
+            teacher.post(path, json={"item_ids": [str(first)]}, headers={}).status_code
             == 403
         )
         assert (
             teacher.post(
                 path,
-                json={"item_ids": [str(selected[0])]},
+                json={"item_ids": [str(first)]},
                 headers={"X-CSRF-Token": csrf},
             ).status_code
             == 403
