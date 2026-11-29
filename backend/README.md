@@ -844,3 +844,168 @@ asignación. Administración recibe `403`; otro docente `404`.
 
 Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_analytics_migration.py tests/test_analytics_api.py tests/test_analytics_guards.py tests/test_gradebook_api.py tests/test_review_draft.py`.
+
+## Observabilidad, Classroom y operaciones · F7 en desarrollo
+
+F7 prepara la operación sin prometer producción: salud y métricas acotadas,
+registros con `request_id`, un adaptador de Classroom deshabilitado por defecto,
+una sonda de carga reproducible y respaldo con restauración verificada. Ver
+[ADR 0017](../docs/adr/0017-production-pwa-observability.md).
+
+### Salud, métricas y registros (S4)
+
+`GET /health` sigue siendo liveness sin dependencias. `GET /ready` ejecuta
+`SELECT 1` contra PostgreSQL: devuelve 200
+`{"status":"ready","checks":{"database":"ok"}}` o 503
+`{"status":"not_ready","checks":{"database":"unavailable"}}` sin publicar el
+error del driver ni la URL. Si la base no está configurada, `/ready` responde
+503. El motor configurado por `DATABASE_URL` usa `connect_timeout=5`, así la
+sonda falla en segundos en lugar de quedarse colgada.
+
+`GET /metrics` responde formato Prometheus (`text/plain; version=0.0.4`) sin
+dependencias nuevas:
+
+| Métrica | Tipo | Etiquetas |
+|---|---|---|
+| `http_requests_total` | counter | `method`, `status` |
+| `http_request_duration_seconds_sum` / `_count` | summary | `method`, `status_class` |
+| `websocket_connections` | gauge | — |
+| `ai_jobs_failed_total` | counter | — |
+| `support_incidents_open` | gauge | — |
+
+Las etiquetas nunca incluyen ruta, institución, usuario, NIE ni cadena de
+consulta: la sonda no etiqueta rutas en absoluto. Los métodos desconocidos se
+agrupan en `OTHER` y hay un tope de 200 series; lo que lo excede se pliega en
+`{method="OTHER",status="other"}`, así la cardinalidad no crece con el tráfico.
+`ai_jobs_failed_total` y `support_incidents_open` se leen de la base; si la base
+no responde, esas dos series se omiten en lugar de publicar un cero falso.
+`/metrics` no lleva autenticación por diseño de recolección interna: exponelo
+sólo en la red del recolector, nunca en el proxy público.
+
+Cada solicitud escribe **una** línea JSON en stdout con exactamente
+`request_id`, `method`, `path`, `status` y `duration_ms`. `X-Request-ID` se
+acepta sólo si es un UUID; si falta o es inválido se genera uno y se devuelve en
+la cabecera `X-Request-ID`. La ruta se normaliza (UUID, hexadecimal largo y
+segmentos numéricos pasan a `{id}`) y la cadena de consulta se descarta. No se
+registran cuerpos, cookies, tokens, PIN ni cabeceras. Arrancá uvicorn con
+`--no-access-log` para no duplicar la línea con el log plano de uvicorn.
+
+Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_observability.py`.
+
+### Classroom (INT-01, T12)
+
+El adaptador se entrega **deshabilitado**. `CLASSROOM_PROVIDER` sólo puede
+seleccionar `disabled` (predeterminado) o `synthetic`; cualquier otro valor cae
+en `disabled`, así una errata nunca habilita una integración remota. `synthetic`
+es un proveedor local determinista: valida cursos, simula la vista previa y no
+contacta la red. No hay credenciales OAuth en el repositorio, el código no las
+lee, guarda ni registra, y los nombres de entorno del futuro piloto quedan
+vacíos en [`.env.example`](.env.example). Publicar en Classroom real sigue
+pendiente de autorización institucional y de un proyecto OAuth aprobado; F7 no
+lo simula.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}/classroom` | Quién | Contrato |
+|---|---|---|
+| `GET /status` | administración | `{configured, provider, reason}`; docente recibe 403 |
+| `POST /publish` | docente propietario o administración | `{assignment_id, course_id, task_id?}`; devuelve una **vista previa** y nunca publica |
+| `POST /publish/{job_id}/confirm` | mismo actor que la vista previa | aplica la publicación una sola vez |
+| `POST /grades` | docente propietario o administración | notas borrador; exige `confirm: true` |
+
+La vista previa vive en el proceso (como el hub de soporte): dura 900 s, se
+consume en el `confirm` y no sobrevive un reinicio ni se comparte entre workers.
+El `confirm` repetido devuelve 404 `preview_not_found`.
+
+Errores estables: 409 `provider_disabled` y 409 `task_not_owned` con
+`alternative: "manual_export"` y mensaje en español; 404 `course_not_found`,
+404 `preview_not_found`, 404 `assignment_not_found`, 404 `tenant_not_found`;
+409 `confirmation_required`; 422 `invalid_grades`; 403 `permission_denied` e
+`invalid_csrf`. Los docentes sólo operan asignaciones de sus propios grupos.
+
+**T12.** Si `task_id` pertenece a otro proyecto OAuth —o no existe en el
+proyecto configurado— la API responde 409 `task_not_owned` con
+`alternative: "manual_export"` y **no** intenta leer, modificar ni publicar esa
+tarea; la prueba lo verifica contra el proveedor sintético.
+
+Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_classroom_api.py`.
+
+### Sonda de carga (S5)
+
+`scripts/load_test.py` crea estudiantes sintéticos por la API pública y mide el
+flujo acceso → intento → autoguardado → entrega. Sólo usa `asyncio` y `httpx`
+(dependencias de desarrollo ya presentes). Rechaza `APP_ENV=production`, hosts
+que parezcan producción y hosts no locales sin `--allow-nonlocal`; nunca toca
+datos reales.
+
+```sh
+export LOAD_TEST_STAFF_PASSWORD='<contraseña sintética impresa por seed_demo.py>'
+uv run --locked python scripts/load_test.py \
+  --base-url http://127.0.0.1:8000 --origin http://127.0.0.1:8000 \
+  --tenant-slug demo-north \
+  --staff-tenant-id 00000000-0000-4000-8000-000000000001 \
+  --assignment-code F2DEMO26 --staff-email docente@demo.test \
+  --students 50 --concurrency 10
+```
+
+La contraseña va por entorno para no quedar en el historial ni en `ps`. El
+acceso estudiantil tiene límite de diez intentos por minuto y por origen: la
+sonda adquiere las sesiones respetando `Retry-After` (ese tiempo se informa en
+`access_seconds`) y mide sólo el flujo de intento, autoguardado y entrega. La
+salida JSON incluye p50/p95/p99 en milisegundos, tasa de error, throughput y
+duración.
+
+Resultados reales de una corrida local (PostgreSQL 17.11 en contenedor,
+uvicorn 0.54.0 de un solo worker en `127.0.0.1`, datos sintéticos de
+`seed_demo.py`, 29 de noviembre de 2026, 50 estudiantes, concurrencia 10):
+
+- Flujo medido: 954 solicitudes, **0 errores**, 12,47 s, 76,5 req/s.
+- Latencia por solicitud: p50 112 ms, p95 272 ms, p99 396 ms (máx 618 ms).
+- Flujo completo por estudiante: p50 2364 ms, p95 3133 ms, p99 3787 ms.
+- La adquisición de sesiones tardó 241,5 s porque el acceso está limitado a diez
+  intentos por minuto y por origen (cuatro 429 reintentados); la corrida
+  completa duró 254,8 s.
+
+Una corrida anterior, descartada, midió 63 % de error: la sonda reutilizaba una
+sola revisión para todos los ítems y la API respondía 409 `revision_conflict`
+con razón. Corregida la sonda (revisión por ítem), la corrida reportada arriba
+es la que vale; el fallo era de la sonda, no de la API.
+
+Son números locales, no una promesa de capacidad: 100 y 350 usuarios exigen un
+staging autorizado y su propia medición con el mismo comando
+(`--students 100`, `--students 350`) antes de cualquier afirmación.
+
+### Respaldo y restauración (S6)
+
+```sh
+# Respaldo (formato custom, archivo con fecha y sha256)
+DATABASE_URL=postgresql+psycopg://usuario:clave@host:5432/assessment \
+  ./scripts/backup.sh --output-dir backups
+
+# Restauración en una base con nombre explícito
+DATABASE_URL=postgresql+psycopg://usuario:clave@host:5432/assessment \
+  ./scripts/restore.sh --target-db assessment_restore \
+  --dump backups/assessment-20261129T090558Z.dump
+```
+
+`backup.sh` exige `DATABASE_URL`, usa `pg_dump --format=custom` y escribe
+`backups/assessment-<UTC>.dump` con permisos `0600`, más su tamaño y `sha256`.
+El archivo **no** se cifra: el operador lo cifra antes de sacarlo del host.
+
+`restore.sh` exige `DATABASE_URL` (la base de origen), `--target-db` y `--dump`;
+se niega si el destino es la base de origen, si el destino ya existe sin
+`--recreate` explícito o si el nombre no cumple `^[a-z][a-z0-9_]{0,62}$`. Crea
+la base destino, restaura con `--exit-on-error --single-transaction` y al final
+imprime el conteo de filas por tabla.
+
+Runbook de recuperación: (1) preservar la cola de respuestas y el contenedor
+caído, sin reiniciar la base; (2) informar a las instituciones afectadas;
+(3) suspender nuevas sesiones mientras la base no esté disponible; (4) restaurar
+en una base aislada y comparar conteos y hashes de `tenants`, `attempts` y
+`gradebook_entries` antes de promover; (5) reconciliar sesiones e intentos
+abiertos, y no penalizar entregas afectadas; (6) recién entonces reabrir.
+
+Round trip verificado en local con PostgreSQL 17 descartable: migración + semilla
+sintética, `backup.sh`, `restore.sh` a una base nueva, 45 de 45 tablas con el
+mismo conteo y hashes idénticos de `tenants` (`c5d0e473…`), `attempts`
+(`47d404df…`) y `gradebook_entries` (`b61272f8…`).

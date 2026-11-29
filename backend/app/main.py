@@ -18,7 +18,15 @@ from app.gradebook.api import router as gradebook_router
 from app.grading.api import router as grading_router
 from app.health import router as health_router
 from app.hybrid.api import router as hybrid_router
+from app.integrations.classroom import build_provider
+from app.integrations.classroom.api import PreviewStore
+from app.integrations.classroom.api import router as classroom_router
+from app.integrations.classroom.provider import ClassroomProvider
 from app.library.api import router as library_router
+from app.observability import ready_router
+from app.observability.logging import install as install_observability
+from app.observability.metrics import Metrics
+from app.observability.metrics import router as metrics_router
 from app.questions.api import router as questions_router
 from app.support.api import router as support_router
 from app.support.api import ws_router as support_ws_router
@@ -46,7 +54,12 @@ def configured_staff_engine(configured_url: str | None) -> Engine | None:
     try:
         url = make_url(configured_url)
         if url.drivername == "postgresql+psycopg":
-            return create_engine(url, pool_pre_ping=True, hide_parameters=True)
+            return create_engine(
+                url,
+                pool_pre_ping=True,
+                hide_parameters=True,
+                connect_args={"connect_timeout": 5},
+            )
     except ArgumentError, ValueError:
         pass
     # An invalid staff configuration must not prevent process liveness.
@@ -54,7 +67,10 @@ def configured_staff_engine(configured_url: str | None) -> Engine | None:
 
 
 def create_app(
-    *, auth_engine: Engine | None = None, auth_origin: str | None = None
+    *,
+    auth_engine: Engine | None = None,
+    auth_origin: str | None = None,
+    classroom_provider: ClassroomProvider | None = None,
 ) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
@@ -79,19 +95,28 @@ def create_app(
                 owned_engine.dispose()
 
     app = FastAPI(title="Assessment Studio 2.0", version="0.1.0", lifespan=lifespan)
+    app.state.metrics = Metrics()
+    install_observability(app)
     app.state.auth_engine = None
     app.state.auth_origin = None
     app.state.support_hub = Hub()
+    app.state.classroom_provider = (
+        classroom_provider if classroom_provider is not None else build_provider()
+    )
+    app.state.classroom_jobs = PreviewStore()
     app.state.ai_provider = provider_from_env()
     app.state.ai_timeout_seconds = configured_timeout()
     app.state.ai_daily_job_quota = configured_quota()
     app.include_router(health_router)
+    app.include_router(ready_router)
+    app.include_router(metrics_router)
     app.include_router(staff_router)
     app.include_router(academics_router)
     app.include_router(ai_router)
     app.include_router(analytics_router)
     app.include_router(assessments_router)
     app.include_router(attempts_router)
+    app.include_router(classroom_router)
     app.include_router(grading_router)
     app.include_router(gradebook_router)
     app.include_router(hybrid_router)
