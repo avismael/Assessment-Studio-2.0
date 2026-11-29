@@ -441,7 +441,7 @@ function LibraryForm({
         </div>
         <div>
           <label htmlFor="library-alt" className="label">
-            Texto alternativo (si hay imagen)
+            Texto alternativo
           </label>
           <input
             id="library-alt"
@@ -449,7 +449,12 @@ function LibraryForm({
             value={altText}
             maxLength={500}
             onChange={(event) => setAltText(event.target.value)}
+            aria-describedby="library-alt-hint"
           />
+          <p id="library-alt-hint" className="label">
+            Las imágenes y su carga llegarán con la fase de almacenamiento. Por ahora se guarda{" "}
+            <code>alt_text</code> como metadato de accesibilidad; esta pantalla no sube archivos.
+          </p>
         </div>
         <div>
           <label htmlFor="library-source" className="label">

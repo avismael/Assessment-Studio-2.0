@@ -9,6 +9,7 @@
 import { useState } from "react";
 import type { FormEvent } from "react";
 
+import { ApiError } from "../api";
 import type { Subject } from "../api";
 import { BLOOM_OPTIONS, QUESTION_TYPE_OPTIONS } from "../f2/teacher/client";
 import {
@@ -52,6 +53,40 @@ const LANGUAGES: ReadonlyArray<{ value: string; label: string }> = [
   { value: "en", label: "Inglés" },
 ];
 
+const MAX_CURRICULAR_TEXT = 300;
+
+interface FieldErrors {
+  objective?: string;
+  indicator?: string;
+}
+
+const CONTROL_CHARACTERS_MAX = 0x1f;
+const DELETE_CHARACTER = 0x7f;
+
+function hasControlCharacter(value: string): boolean {
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= CONTROL_CHARACTERS_MAX || code === DELETE_CHARACTER) return true;
+  }
+  return false;
+}
+
+/** Maps a server 422 back to the optional field that broke the contract. */
+function fieldErrorsFrom(objective: string, indicator: string): FieldErrors {
+  const errors: FieldErrors = {};
+  if (objective.length > MAX_CURRICULAR_TEXT) {
+    errors.objective = `El objetivo admite hasta ${MAX_CURRICULAR_TEXT} caracteres.`;
+  } else if (hasControlCharacter(objective)) {
+    errors.objective = "El objetivo no puede contener caracteres de control.";
+  }
+  if (indicator.length > MAX_CURRICULAR_TEXT) {
+    errors.indicator = `El indicador admite hasta ${MAX_CURRICULAR_TEXT} caracteres.`;
+  } else if (hasControlCharacter(indicator)) {
+    errors.indicator = "El indicador no puede contener caracteres de control.";
+  }
+  return errors;
+}
+
 export function GenerationPanel({
   tenantId,
   subjects,
@@ -63,6 +98,8 @@ export function GenerationPanel({
 }) {
   const [topic, setTopic] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [objective, setObjective] = useState("");
+  const [indicator, setIndicator] = useState("");
   const [subjectId, setSubjectId] = useState("");
   const [bloom, setBloom] = useState<BloomLevel>("understand");
   const [difficulty, setDifficulty] = useState("3");
@@ -77,6 +114,7 @@ export function GenerationPanel({
   const [cancelling, setCancelling] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [candidateCount, setCandidateCount] = useState<number | null>(null);
 
@@ -88,6 +126,20 @@ export function GenerationPanel({
   function toggleType(type: QuestionType) {
     setTypes((current) =>
       current.includes(type) ? current.filter((entry) => entry !== type) : [...current, type],
+    );
+  }
+
+  function updateObjective(value: string) {
+    setObjective(value);
+    setFieldErrors((current) =>
+      current.objective ? { ...current, objective: undefined } : current,
+    );
+  }
+
+  function updateIndicator(value: string) {
+    setIndicator(value);
+    setFieldErrors((current) =>
+      current.indicator ? { ...current, indicator: undefined } : current,
     );
   }
 
@@ -124,6 +176,10 @@ export function GenerationPanel({
     };
     // The backend rejects an empty optional text, so omit it instead of sending "".
     if (trimmedInstructions) request.instructions = trimmedInstructions;
+    const trimmedObjective = objective.trim();
+    const trimmedIndicator = indicator.trim();
+    if (trimmedObjective) request.objective = trimmedObjective;
+    if (trimmedIndicator) request.indicator = trimmedIndicator;
     if (subject?.name) request.subject = subject.name;
     return request;
   }
@@ -131,6 +187,7 @@ export function GenerationPanel({
   async function generate() {
     setLocalError(null);
     setError(null);
+    setFieldErrors({});
     setNotice(null);
     setJob(null);
     setCandidateCount(null);
@@ -169,6 +226,21 @@ export function GenerationPanel({
         );
       }
     } catch (caught) {
+      if (
+        caught instanceof ApiError &&
+        caught.status === 422 &&
+        caught.code === "invalid_request"
+      ) {
+        const errors = fieldErrorsFrom(objective.trim(), indicator.trim());
+        if (errors.objective || errors.indicator) {
+          setFieldErrors(errors);
+          setError(null);
+          document
+            .getElementById(errors.objective ? "ai-objective" : "ai-indicator")
+            ?.focus();
+          return;
+        }
+      }
       setError(caught);
     } finally {
       setRunning(false);
@@ -247,6 +319,60 @@ export function GenerationPanel({
                 Adecuación, enfoque o restricciones. No incluyas nombres ni datos personales.
               </p>
             </div>
+
+            <fieldset className="space-y-3">
+              <legend className="label">Alineación curricular (opcional)</legend>
+              <p className="text-sm leading-relaxed text-base-content/70">
+                La API no afirma alineación curricular salvo que proporciones una fuente. Podés
+                dejar el objetivo y el indicador vacíos.
+              </p>
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="ai-objective" className="label">
+                    Objetivo
+                  </label>
+                  <input
+                    id="ai-objective"
+                    className="input min-h-11 w-full"
+                    value={objective}
+                    maxLength={MAX_CURRICULAR_TEXT}
+                    onChange={(event) => updateObjective(event.target.value)}
+                    aria-invalid={Boolean(fieldErrors.objective)}
+                    aria-describedby={`ai-objective-hint${fieldErrors.objective ? " ai-objective-error" : ""}`}
+                  />
+                  <p id="ai-objective-hint" className="label">
+                    Opcional, hasta {MAX_CURRICULAR_TEXT} caracteres.
+                  </p>
+                  {fieldErrors.objective ? (
+                    <p id="ai-objective-error" role="alert" className="label text-error">
+                      {fieldErrors.objective}
+                    </p>
+                  ) : null}
+                </div>
+                <div>
+                  <label htmlFor="ai-indicator" className="label">
+                    Indicador
+                  </label>
+                  <input
+                    id="ai-indicator"
+                    className="input min-h-11 w-full"
+                    value={indicator}
+                    maxLength={MAX_CURRICULAR_TEXT}
+                    onChange={(event) => updateIndicator(event.target.value)}
+                    aria-invalid={Boolean(fieldErrors.indicator)}
+                    aria-describedby={`ai-indicator-hint${fieldErrors.indicator ? " ai-indicator-error" : ""}`}
+                  />
+                  <p id="ai-indicator-hint" className="label">
+                    Opcional, hasta {MAX_CURRICULAR_TEXT} caracteres.
+                  </p>
+                  {fieldErrors.indicator ? (
+                    <p id="ai-indicator-error" role="alert" className="label text-error">
+                      {fieldErrors.indicator}
+                    </p>
+                  ) : null}
+                </div>
+              </div>
+            </fieldset>
 
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               <div>

@@ -64,6 +64,8 @@ const candidateTwoPayload = {
 const generateRequest = {
   topic: "Fracciones equivalentes",
   instructions: "Usá ejemplos cotidianos.",
+  objective: "Comprender fracciones equivalentes",
+  indicator: "Identifica fracciones equivalentes en contextos cotidianos.",
   subject_id: subject.id,
   subject: subject.name,
   bloom: "apply",
@@ -107,6 +109,15 @@ function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
     ? (value as Record<string, unknown>)
     : {};
+}
+
+function hasControlCharacter(value: unknown): boolean {
+  if (typeof value !== "string") return false;
+  for (const character of value) {
+    const code = character.codePointAt(0) ?? 0;
+    if (code <= 0x1f || code === 0x7f) return true;
+  }
+  return false;
 }
 
 type Outcome = "succeeded" | "provider_disabled" | "timeout" | "invalid_suggestion";
@@ -331,8 +342,18 @@ async function mockApi(page: Page, options: MockOptions = {}) {
     if (path === `${prefix}/subjects` && method === "GET") return route.fulfill(json([subject]));
 
     if (path === `${prefix}/ai/jobs` && method === "POST") {
+      const jobRequest = recordOf(body?.request);
+      const tooLong = (value: unknown) => typeof value === "string" && value.length > 300;
+      if (
+        tooLong(jobRequest.objective) ||
+        tooLong(jobRequest.indicator) ||
+        hasControlCharacter(jobRequest.objective) ||
+        hasControlCharacter(jobRequest.indicator)
+      ) {
+        return route.fulfill(json({ code: "invalid_request", message: "text too long" }, 422));
+      }
       createdKind = typeof body?.kind === "string" ? body.kind : "generate_items";
-      lastRequest = recordOf(body?.request);
+      lastRequest = jobRequest;
       created = true;
       return route.fulfill(json(createdJobView(), 202));
     }
@@ -356,8 +377,10 @@ async function mockApi(page: Page, options: MockOptions = {}) {
       return route.fulfill(json(candidateOneView()));
     }
     if (path === `${prefix}/ai/candidates/${candidateOneId}/accept` && method === "POST") {
-      candidateOneCurrent =
-        (recordOf(body?.payload) as typeof candidateOnePayload) ?? candidateOneCurrent;
+      if (body && body.payload !== undefined) {
+        candidateOneCurrent = recordOf(body.payload) as typeof candidateOnePayload;
+        candidateOneEdited = true;
+      }
       candidateOneStatus = "accepted";
       candidateOneDecision = {
         rationale: body?.rationale ?? null,
@@ -563,6 +586,10 @@ async function openTab(page: Page, name: string) {
 async function fillGenerationForm(page: Page) {
   await page.getByLabel("Tema o texto").fill("Fracciones equivalentes");
   await page.getByLabel("Instrucciones adicionales").fill("Usá ejemplos cotidianos.");
+  await page.getByLabel("Objetivo").fill("Comprender fracciones equivalentes");
+  await page
+    .getByLabel("Indicador")
+    .fill("Identifica fracciones equivalentes en contextos cotidianos.");
   await page.getByLabel("Nivel de Bloom").selectOption("apply");
   await page.getByLabel("Dificultad").selectOption("2");
   await page.getByLabel("Cantidad de ítems").fill("2");
@@ -631,6 +658,31 @@ test("generation requires a topic and omits an empty optional instruction", asyn
   expect(request.topic).toBe("Fracciones equivalentes");
   expect(request.subject_id).toBe(subject.id);
   expect(request).not.toHaveProperty("instructions");
+  expect(request).not.toHaveProperty("objective");
+  expect(request).not.toHaveProperty("indicator");
+});
+
+test("an over-length objective is shown as a field error from the 422", async ({ page }) => {
+  const api = await mockApi(page, { outcome: "succeeded" });
+  await openWorkspace(page);
+
+  await page.getByLabel("Tema o texto").fill("Fracciones equivalentes");
+  await page.getByLabel("Objetivo").evaluate((element, value) => {
+    const input = element as HTMLInputElement;
+    const descriptor = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+    descriptor?.set?.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  }, "x".repeat(301));
+
+  await page.getByRole("button", { name: "Crear trabajo de generación" }).click();
+
+  await expect(page.getByText("El objetivo admite hasta 300 caracteres.")).toBeVisible();
+  await expect(page.getByLabel("Objetivo")).toHaveAttribute("aria-invalid", "true");
+  await expect(page.getByText("Trabajo completado", { exact: false })).toHaveCount(0);
+
+  const post = api.matched("/ai/jobs").find((call) => call.method === "POST");
+  expect(post).toBeTruthy();
+  expect(recordOf(post?.body?.request).objective).toBe("x".repeat(301));
 });
 
 test("a disabled provider explains the manual path instead of faking a result", async ({ page }) => {
@@ -714,6 +766,32 @@ test("a candidate accepts the edited content with a top-level subject and a seco
     (call) => call.method === "POST",
   );
   expect(reject?.body).toEqual({ rationale: "No cubre el indicador de la unidad." });
+});
+
+test("accepting an unchanged candidate omits the payload and keeps edited=false", async ({
+  page,
+}) => {
+  const api = await mockApi(page, { outcome: "succeeded" });
+  await openWorkspace(page);
+
+  await fillGenerationForm(page);
+  await expect(page.getByText("Se generaron 2 candidatos para revisión.")).toBeVisible();
+  await page.getByRole("button", { name: "Revisar candidatos" }).click();
+  await expect(page.getByRole("heading", { name: "Candidato 1" })).toBeVisible();
+  await expect(page.getByText("Editado", { exact: true })).toHaveCount(0);
+
+  await page.getByLabel("Motivo para el candidato 1").fill("Cumple el indicador sin cambios.");
+  await page.getByRole("button", { name: "Aceptar el candidato 1" }).click();
+  await expect(page.getByText("Candidato 1 aceptado.", { exact: false })).toBeVisible();
+
+  const accept = api.matched(`/ai/candidates/${candidateOneId}/accept`).find(
+    (call) => call.method === "POST",
+  );
+  expect(accept?.body).toEqual({
+    rationale: "Cumple el indicador sin cambios.",
+    subject_id: subject.id,
+  });
+  expect(accept?.body).not.toHaveProperty("payload");
 });
 
 test("an over-max rubric suggestion is rejected by the server and never approved locally", async ({
@@ -852,6 +930,11 @@ test("library creates a flat draft with the real content fields", async ({ page 
   await openTab(page, "Biblioteca curada");
 
   await page.getByRole("button", { name: "Nuevo borrador" }).click();
+  await expect(
+    page.getByText("Las imágenes y su carga llegarán con la fase de almacenamiento.", {
+      exact: false,
+    }),
+  ).toBeVisible();
   await page.getByLabel("Enunciado").fill("La fotosíntesis ocurre en las plantas.");
   await page.getByRole("textbox", { name: "Etiquetas", exact: true }).fill("biología, repaso");
   await page.getByLabel("Fuente").fill("Producción interna");

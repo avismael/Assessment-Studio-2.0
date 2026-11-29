@@ -23,7 +23,7 @@ import {
   rejectCandidate,
   shortId,
 } from "./client";
-import type { AiCandidate, AiJob } from "./client";
+import type { AiCandidate, AiJob, CandidateDecisionInput } from "./client";
 import { JobFailureAlert } from "./JobOutcome";
 import {
   AiAlert,
@@ -268,13 +268,14 @@ export function CandidatesPanel({
     }
     setBusyId(candidate.id);
     try {
-      // The subject travels as a top-level field; the payload keeps the eight
-      // content keys only.
-      const updated = await acceptCandidate(tenantId, candidate.id, {
-        payload: toRecord(candidate.payload),
+      // Only an edited candidate carries `payload`; an unchanged accept lets
+      // the server keep `edited=false`. The subject is always top-level.
+      const input: CandidateDecisionInput = {
         rationale: reason,
         subject_id: jobSubjectId || undefined,
-      });
+      };
+      if (candidate.edited) input.payload = toRecord(candidate.payload);
+      const updated = await acceptCandidate(tenantId, candidate.id, input);
       setCandidates((current) =>
         current.map((entry) =>
           entry.id === candidate.id

@@ -71,6 +71,8 @@ export type QuestionType =
 export interface GenerateItemsRequest {
   topic: string;
   instructions?: string;
+  objective?: string;
+  indicator?: string;
   subject_id: string;
   subject?: string;
   bloom?: BloomLevel;
