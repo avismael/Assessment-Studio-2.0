@@ -1,9 +1,10 @@
 # Frontend
 
-Demo F1 del panel de personal, además de las páginas F0 ya existentes. La demo es una vista
-previa con datos sintéticos: no es producción y no debe usarse con información real.
+Cáscara de producto de Assessment Studio 2.0: página de inicio, panel de personal, guía de uso y
+seis espacios de trabajo. El entorno trabaja con datos de ejemplo y no contiene información de
+estudiantes reales.
 
-## Ruta rápida: demo F1 con una base descartable
+## Ruta rápida: panel con una base descartable
 
 Requisitos: Docker o un PostgreSQL 17 descartable, Python/uv para el backend y Node 26.13.0 /
 npm 11.20.0 para el frontend.
@@ -28,7 +29,7 @@ npm 11.20.0 para el frontend.
    SEED_DEMO=1 DATABASE_URL="$DATABASE_URL" uv run --locked python scripts/seed_demo.py
    ```
 
-   El seed imprime una contraseña aleatoria compartida por las cuentas demo, los dos UUID de
+   El seed imprime una contraseña aleatoria compartida por las cuentas de ejemplo, los dos UUID de
    institución y los usuarios `admin@demo.test`, `docente@demo.test`, `direccion@demo.test` y
    `admin.sur@demo.test`. Guardá esa contraseña: no está escrita en el código.
 
@@ -47,13 +48,13 @@ npm 11.20.0 para el frontend.
    npm run dev
    ```
 
-5. Abrí **<http://localhost:5173/app>** (no `127.0.0.1`), elegí una institución demo, usá una
-   cuenta sintética y la contraseña impresa por el seed.
+5. Abrí **<http://localhost:5173/app>** (no `127.0.0.1`), elegí una institución, usá una
+   cuenta del seed y la contraseña impresa.
 
 | Institución | UUID | Slug |
 |---|---|---|
-| Demo Norte | `00000000-0000-4000-8000-000000000001` | `demo-north` |
-| Demo Sur | `00000000-0000-4000-8000-000000000002` | `demo-south` |
+| Institución Norte | `00000000-0000-4000-8000-000000000001` | `demo-north` |
+| Institución Sur | `00000000-0000-4000-8000-000000000002` | `demo-south` |
 
 El formulario también acepta un UUID manual para otra institución sembrada.
 
@@ -64,7 +65,7 @@ navegadores, `http://localhost` es un contexto seguro, así que la cookie funcio
 `Secure`; `http://127.0.0.1` produce un origen distinto. El proxy de desarrollo reenvía `/api` a
 `http://127.0.0.1:8000` sin cambiar el `Origin` del navegador.
 
-## Qué incluye la demo
+## Qué incluye el panel
 
 | Pestaña | Operación | Roles |
 |---|---|---|
@@ -89,23 +90,52 @@ invitable.
 El token CSRF vive solo en memoria: recargar la página vuelve al formulario de acceso. Un `401`
 con `invalid_session` limpia la sesión y regresa al login.
 
-## Límites de esta vista previa
+## Límites de esta versión
 
 - Solo se muestran las operaciones listadas. Altas de materias, membresías, borrado y publicación
   de currículo quedan fuera de esta UI.
 - F1 guarda la configuración de adecuaciones; aplicarlas a un intento corresponde a F2.
 - No hay campos de diagnóstico, vigilancia ni sanciones automáticas.
-- La interfaz es una vista previa con etiqueta de datos sintéticos; no es una entrega productiva.
+- La interfaz declara siempre que trabaja con datos de ejemplo; no es una entrega productiva.
 
-## Páginas F0
+## Información, navegación y guía
 
-`/` y `/guia` siguen disponibles con el mismo contenido, navegación “Principal”, títulos y
-preferencia de tema claro/oscuro. `/app` agrega la entrada “Demo F1” al menú.
+La información pública es una sola página de inicio en `/`. Explica qué es la plataforma, para
+quién es (instituciones, docentes y estudiantes), los tres momentos —preparar, aplicar y
+revisar—, los seis espacios de trabajo, los compromisos de privacidad y un único punto de
+entrada al panel. La navegación pública es `Inicio` y `Panel`; el cambio de tema y el enlace
+«Ir al contenido» se mantienen.
+
+| Ruta | Contenido |
+|---|---|
+| `/` | Inicio: propósito, momentos, espacios, privacidad y acceso al panel |
+| `/app` | Panel: inicio de sesión o resumen con las secciones F1 y los seis espacios |
+| `/app/guia` | Guía de uso dentro de la sesión: primeros pasos, mapa de espacios, secciones y reglas |
+| `/app/f2`–`/app/f7` | Evaluaciones, Soporte en vivo, Asistente de IA, Papel y QR, Libro y analítica, Classroom |
+| `/app/estudiante` | Portal del estudiante (sin sesión de personal) |
+| `/guia` | Ruta heredada: redirige a `/app/guia` |
+
+La guía vive dentro de la aplicación autenticada: se abre desde el enlace «Guía» del panel y una
+visita sin sesión muestra el formulario de acceso. El título del documento sigue la ruta: la
+base en `/`, `Panel | …`, `Guía | …` y un título por espacio (`Evaluaciones`, `Soporte en vivo`,
+`Asistente de IA`, `Papel y QR`, `Libro y analítica`, `Classroom`).
+
+### Reglas de copy
+
+- Español es-SV, tono de producto. Ninguna vista usa «demo», «demostración», «vista previa F1»
+  ni «Fase N».
+- «Vista previa» se mantiene solo cuando describe una función real: la previsualización de una
+  publicación en F2 o de una publicación de Classroom en F7.
+- El aviso de datos de ejemplo es exactamente: «Este entorno usa datos de ejemplo y no contiene
+  información de estudiantes reales.» Se muestra en la cáscara de personal y en el portal del
+  estudiante.
+- La palabra «demo» permanece únicamente en identificadores técnicos del seed: el dominio
+  `@demo.test`, los slugs `demo-north`/`demo-south` y `scripts/seed_demo.py`.
 
 ## Portal estudiantil F2
 
 `/app/estudiante` es el portal del estudiante: no usa la sesión de personal ni un selector de
-institución. Es una vista de demostración con datos sintéticos.
+institución. Trabaja con datos de ejemplo y muestra el aviso correspondiente.
 
 1. **Acceso.** El estudiante escribe el identificador de la institución, el código de la
    evaluación, su NIE y el PIN que le entregó el docente. Un NIE o PIN incorrecto devuelve un
@@ -244,6 +274,11 @@ npm exec -- playwright install chromium firefox webkit
 npm run test:smoke
 ```
 
+`tests/home.spec.ts` comprueba la página de inicio: título base, hero con el CTA a `/app`, los
+tres momentos, los seis espacios y los cuatro compromisos de privacidad. `tests/guide.spec.ts`
+comprueba que `/guia` redirige a `/app/guia`, que la guía solo se alcanza con sesión desde el
+panel, su mapa de espacios y reglas, y pasa axe en el panel autenticado con la sesión simulada.
+
 `tests/f1-demo.spec.ts` es un test de contrato de UI: intercepta la API con `page.route` para
 verificar login, pestañas, manejo de `401`/`422` y que el token CSRF no quede en
 `localStorage`/`sessionStorage`. No prueba la API real, las cookies ni la base de datos; para eso
@@ -269,7 +304,7 @@ creación de una asignación con la tabla de PIN de una sola vez, estados ausent
 el panel, revisión manual pendiente y luego confirmada con la revisión anterior visible, y la
 auditoría restringida a administración (con un estado explicativo y sin consulta para docencia).
 También comprueba que el token CSRF y los PIN no quedan en `localStorage` ni `sessionStorage`. La
-ruta `/app/f2` la conecta el shell; el test la recorre con el formulario de acceso de la demo. No
+ruta `/app/f2` la conecta el shell; el test la recorre con el formulario de acceso del panel. No
 prueba la API real, las cookies ni la base de datos.
 
 `tests/f3-live.spec.ts` cubre el panel de soporte con `page.route` y `page.routeWebSocket`:
@@ -584,9 +619,11 @@ rsvg-convert -w 512 -h 512 icon-maskable.svg -o icon-maskable-512.png
 ```
 
 **Service worker (`public/sw.js`, sin paso de build).** Precaches sólo el app shell (`/`, `/app`,
-`/app/estudiante`, `/guia`, `/manifest.webmanifest`, `/offline.html`) y, al instalar y activar,
-resuelve del HTML construido los `/assets/*` versionados (`refreshShellAssets`) para que un build
-nuevo reemplace los nombres anteriores. Una navegación con conexión la resuelve el navegador; sólo
+`/app/estudiante`, la ruta heredada `/guia`, `/manifest.webmanifest`, `/offline.html`) y, al
+instalar y activar, resuelve del HTML construido los `/assets/*` versionados
+(`refreshShellAssets`) para que un build nuevo reemplace los nombres anteriores. La guía
+autenticada vive en `/app/guia`: se abre con el panel y no tiene una entrada propia en la caché
+del shell. Una navegación con conexión la resuelve el navegador; sólo
 cuando `self.navigator.onLine` es falso el worker responde desde la caché del shell o, si la ruta no
 está precacheada, con `offline.html`. Esa condición evita poner al worker en medio de cada
 petición conectada: el tráfico de la app queda visible en devtools y en las pruebas de contrato.

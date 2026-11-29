@@ -6,6 +6,7 @@ import type { Session } from "../api";
 import { errorParts } from "../demo";
 import { AcceptInvitation } from "./AcceptInvitation";
 import { Dashboard } from "./Dashboard";
+import { Guide } from "./Guide";
 import { TeacherWorkspace } from "../f2/teacher/TeacherWorkspace";
 import { LivePanel } from "../f3/LivePanel";
 import { AiWorkspace } from "../f4/AiWorkspace";
@@ -62,6 +63,10 @@ export function F1App() {
 
   if (!session) {
     return <LoginScreen notice={notice} onAuthenticated={handleAuthenticated} />;
+  }
+
+  if (pathname.startsWith("/app/guia")) {
+    return <Guide session={session} />;
   }
 
   if (pathname.startsWith("/app/f2")) {

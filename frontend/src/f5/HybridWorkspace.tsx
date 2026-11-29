@@ -136,7 +136,6 @@ export function HybridWorkspace({ session }: { session: Session }) {
       <header className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="badge badge-outline">Fase 5 · vista previa</span>
             <h1 id="f5-title" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
               Papel, versiones y digitación
             </h1>

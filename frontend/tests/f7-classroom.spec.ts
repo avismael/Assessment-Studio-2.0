@@ -149,7 +149,7 @@ async function mockClassroom(page: Page, options: MockOptions): Promise<Calls> {
 }
 
 async function signInIfNeeded(page: Page) {
-  const loginHeading = page.getByRole("heading", { name: "Entrar a la demo F1" });
+  const loginHeading = page.getByRole("heading", { name: "Iniciar sesión" });
   if (!(await loginHeading.count())) return;
   await page.getByLabel("Correo").fill("admin@demo.test");
   await page.getByLabel("Contraseña", { exact: true }).fill("synthetic-password");

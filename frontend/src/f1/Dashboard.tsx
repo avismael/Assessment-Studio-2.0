@@ -39,37 +39,31 @@ const WORKSPACES = [
     to: "/app/f2",
     name: "Evaluaciones",
     description: "Preguntas, publicación versionada y asignaciones con PIN por estudiante.",
-    phase: "Fase 2",
   },
   {
     to: "/app/f3",
     name: "Soporte en vivo",
     description: "Estado técnico, incidencias deduplicadas, mensajes y comandos auditados.",
-    phase: "Fase 3",
   },
   {
     to: "/app/f4",
     name: "Asistente de IA",
     description: "Generación asistida con aprobación docente y biblioteca curada.",
-    phase: "Fase 4",
   },
   {
     to: "/app/f5",
     name: "Papel y QR",
     description: "Versiones A/B, impresión con hoja de respuestas y digitación auditada.",
-    phase: "Fase 5",
   },
   {
     to: "/app/f6",
     name: "Libro y analítica",
     description: "Notas por período, indicadores con guardas y material de repaso.",
-    phase: "Fase 6",
   },
   {
     to: "/app/f7",
-    name: "Classroom y app instalable",
+    name: "Classroom",
     description: "Integración opcional deshabilitada por defecto y aplicación instalable.",
-    phase: "Fase 7",
   },
 ] as const;
 
@@ -164,13 +158,12 @@ export function Dashboard({
       <header className="space-y-6">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="badge badge-outline">Vista previa F1</span>
             <h1
               ref={headingRef}
               tabIndex={-1}
-              className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl"
+              className="text-3xl font-bold tracking-tight sm:text-4xl"
             >
-              Panel de la demo
+              Panel
             </h1>
             <p className="mt-2 text-sm text-base-content/70">
               {tenantLabel(session.tenant_id)}
@@ -178,6 +171,12 @@ export function Dashboard({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 sm:justify-end">
+            <Link
+              to="/app/guia"
+              className="btn btn-ghost min-h-11 motion-reduce:transition-none"
+            >
+              Guía
+            </Link>
             <div className="flex flex-wrap gap-2" aria-label="Roles de la sesión">
               {session.roles.map((role) => (
                 <span key={role} className={`badge ${roleBadges[role] ?? "badge-neutral"}`}>
@@ -224,7 +223,6 @@ export function Dashboard({
                   <p className="text-sm leading-relaxed text-base-content/80">
                     {workspace.description}
                   </p>
-                  <p className="mt-auto pt-2 text-xs text-base-content/60">{workspace.phase}</p>
                 </div>
               </Link>
             </li>
@@ -235,7 +233,7 @@ export function Dashboard({
       {loadError ? <ApiErrorAlert error={loadError} onRetry={reload} /> : null}
 
       <div className="space-y-6">
-        <div role="tablist" aria-label="Secciones de la demo" className="tabs tabs-box flex-wrap">
+        <div role="tablist" aria-label="Secciones del panel" className="tabs tabs-box flex-wrap">
           {visibleTabs.map((tab, index) => {
             const selected = tab.id === activeTab;
             return (

@@ -108,7 +108,7 @@ export function PwaStatus() {
             «Instalar aplicación» o «Agregar a la pantalla de inicio».
           </p>
           <p>
-            La aplicación instalada guarda el inicio y la guía para abrirlos sin conexión. Las
+            La aplicación instalada guarda el inicio y el panel para abrirlos sin conexión. Las
             respuestas de una evaluación se siguen guardando en este dispositivo y se sincronizan
             cuando vuelve la conexión; el servidor decide el plazo.
           </p>

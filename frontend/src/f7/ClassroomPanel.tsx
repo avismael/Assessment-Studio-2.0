@@ -444,7 +444,6 @@ export function ClassroomPanel({ session }: { session: Session }) {
   return (
     <section aria-labelledby="f7-classroom-status" className="space-y-4">
       <header className="space-y-2">
-        <span className="badge badge-outline">Fase 7 · vista previa</span>
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Classroom</h1>
         <p className="max-w-prose leading-relaxed">
           Integración opcional con Google Classroom. Se entrega deshabilitada: publicar exige

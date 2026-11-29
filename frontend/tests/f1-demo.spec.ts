@@ -1,7 +1,7 @@
 /**
- * F1 demo UI-contract test.
+ * F1 staff-panel UI-contract test.
  *
- * This test intercepts the API with page.route: it proves the demo talks to the
+ * This test intercepts the API with page.route: it proves the panel talks to the
  * documented endpoints and handles their envelopes. It is NOT proof that the
  * real backend, cookies, CSRF or database work. Only a manual run against a
  * seeded disposable API verifies that.
@@ -137,20 +137,20 @@ async function signIn(page: Page) {
   await page.getByRole("button", { name: "Entrar", exact: true }).click();
 }
 
-test("demo login reaches the dashboard and tabs expose the four sections", async ({ page }) => {
+test("staff login reaches the panel and tabs expose the group sections", async ({ page }) => {
   const api = await mockDemoApi(page);
 
   await page.goto("/app");
-  await expect(page).toHaveTitle("Demo F1 | Assessment Studio 2.0");
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Entrar a la demo F1");
+  await expect(page).toHaveTitle("Panel | Assessment Studio 2.0");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Iniciar sesión");
 
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Panel de la demo");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Panel");
   expect(api.loginBody).toMatchObject({
     email: "admin@demo.test",
     tenant_id: northTenant,
   });
-  await expect(page.getByRole("link", { name: "Demo F1" })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Panel" })).toHaveAttribute("aria-current", "page");
 
   const groupsTab = page.getByRole("tab", { name: "Grupos" });
   const rosterTab = page.getByRole("tab", { name: "Nómina" });
@@ -202,7 +202,7 @@ test("a 401 invalid_session returns to login without keeping the CSRF token", as
   });
 
   await signIn(page);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Entrar a la demo F1");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Iniciar sesión");
   await expect(page.getByRole("alert")).toContainText("sesión");
 
   const local = await page.evaluate(() =>
@@ -256,7 +256,7 @@ test("an import rejected with 422 shows the API envelope and never claims succes
   await expect(page.getByText("Importación confirmada")).toHaveCount(0);
 });
 
-test("the demo stays usable at 360px in dark theme", async ({ page }) => {
+test("the panel stays usable at 360px in dark theme", async ({ page }) => {
   await page.setViewportSize({ width: 360, height: 800 });
   await page.emulateMedia({ colorScheme: "dark", reducedMotion: "reduce" });
   await mockDemoApi(page);
@@ -268,7 +268,7 @@ test("the demo stays usable at 360px in dark theme", async ({ page }) => {
   );
 
   await signIn(page);
-  await expect(page.getByRole("heading", { name: "Panel de la demo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Panel" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
   const rosterTab = page.getByRole("tab", { name: "Nómina" });
   const box = await rosterTab.boundingBox();

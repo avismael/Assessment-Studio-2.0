@@ -9,6 +9,8 @@
 import { useId, useState } from "react";
 import type { FormEvent } from "react";
 
+import { SYNTHETIC_WARNING } from "../../demo";
+
 export interface AccessValues {
   tenantSlug: string;
   assignmentCode: string;
@@ -54,10 +56,13 @@ export function AccessForm({ mode, retained, busy, error, onSubmit }: AccessForm
       <form onSubmit={handleSubmit} className="card border border-base-300 bg-base-100">
         <div className="card-body gap-5">
           <div>
-            <p className="badge badge-outline">Vista de demostración</p>
+            <p className="badge badge-outline">Acceso del estudiante</p>
             <h1 className="mt-3 text-3xl font-bold tracking-tight">
               {pinOnly ? "Reanudar tu acceso" : "Ingresar a la evaluación"}
             </h1>
+          </div>
+          <div className="alert alert-warning alert-soft text-sm">
+            <p>{SYNTHETIC_WARNING}</p>
           </div>
           <p className="max-w-prose leading-relaxed">
             {pinOnly

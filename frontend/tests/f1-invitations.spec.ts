@@ -182,7 +182,7 @@ test("an admin creates an invitation and sees the one-time token and hash link",
   });
 
   await signIn(page);
-  await expect(page).toHaveTitle("Demo F1 | Assessment Studio 2.0");
+  await expect(page).toHaveTitle("Panel | Assessment Studio 2.0");
 
   const tab = page.getByRole("tab", { name: "Invitaciones" });
   await expect(tab).toBeVisible();
@@ -219,7 +219,7 @@ test("a non-admin member does not see the Invitaciones tab", async ({ page }) =>
   await mockInvitationApi(page, { roles: ["teacher"] });
   await signIn(page);
 
-  await expect(page.getByRole("heading", { name: "Panel de la demo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Panel" })).toBeVisible();
   await expect(page.getByRole("tab", { name: "Invitaciones" })).toHaveCount(0);
 });
 
@@ -227,14 +227,14 @@ test("accepting with a token hash logs in and lands on the dashboard", async ({ 
   const api = await mockInvitationApi(page, { roles: ["teacher"] });
 
   await page.goto(`/app/accept#token=${invitationToken}`);
-  await expect(page).toHaveTitle("Demo F1 | Assessment Studio 2.0");
+  await expect(page).toHaveTitle("Aceptar invitación | Assessment Studio 2.0");
   await expect(page.getByRole("heading", { name: "Aceptar invitación" })).toBeVisible();
 
   await page.getByLabel("Contraseña", { exact: true }).fill(inviteePassword);
   await page.getByLabel("Confirmar contraseña").fill(inviteePassword);
   await page.getByRole("button", { name: "Aceptar invitación" }).click();
 
-  await expect(page.getByRole("heading", { name: "Panel de la demo" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Panel" })).toBeVisible();
   await expect(page).toHaveURL(/\/app$/);
   expect(api.acceptRequestBody).toMatchObject({
     token: invitationToken,
@@ -267,7 +267,7 @@ test("an invalid or expired token shows the envelope and never logs in", async (
   const alert = page.getByRole("alert").filter({ hasText: "invalid_invitation" });
   await expect(alert).toContainText("invalid_invitation");
   await expect(alert).toContainText("La invitación no es válida o venció.");
-  await expect(page.getByRole("heading", { name: "Entrar a la demo F1" })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toHaveCount(0);
   expect(api.calls).not.toContain("POST /api/v1/auth/login");
 });
 
@@ -292,7 +292,7 @@ test("a tokenless accept visit shows an error and a login link", async ({ page }
   await mockInvitationApi(page);
 
   await page.goto("/app/accept");
-  await expect(page).toHaveTitle("Demo F1 | Assessment Studio 2.0");
+  await expect(page).toHaveTitle("Aceptar invitación | Assessment Studio 2.0");
   await expect(page.getByRole("heading", { name: "Aceptar invitación" })).toBeVisible();
 
   const alert = page.getByRole("alert").filter({ hasText: "no incluye un token" });

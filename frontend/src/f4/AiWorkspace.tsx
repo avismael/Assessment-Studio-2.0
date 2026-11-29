@@ -91,7 +91,6 @@ export function AiWorkspace({ session }: { session: Session }) {
       <header className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="badge badge-outline">Fase 4 · vista previa</span>
             <h1 id="ai-title" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
               Asistente de IA y biblioteca
             </h1>
@@ -113,7 +112,7 @@ export function AiWorkspace({ session }: { session: Session }) {
               sugerencia de puntuación no son requisitos para rendir, entregar ni calificar.
             </p>
             <p>
-              <strong>No uses datos reales de estudiantes.</strong> Esta vista previa trabaja solo
+              <strong>No uses datos reales de estudiantes.</strong> Este espacio trabaja solo
               con datos sintéticos.
             </p>
             <p>
