@@ -86,6 +86,7 @@ def test_hybrid_schema_is_scoped_constrained_and_reversible() -> None:
             "variant_item_one",
             "variant_item_two",
             "sheet",
+            "sheet_two",
             "paper_entry",
         )
     }
@@ -315,7 +316,9 @@ def test_hybrid_schema_is_scoped_constrained_and_reversible() -> None:
                              student_id, created_by)
                         VALUES
                             (:sheet, :north, :assignment, :variant,
-                             'ABCDEFGH23', :student, :owner)
+                             'ABCDEFGH23', :student, :owner),
+                            (:sheet_two, :north, :assignment, :variant,
+                             'ABCDEFGH24', :student_two, :owner)
                     """),
                     ids,
                 )
@@ -332,6 +335,28 @@ def test_hybrid_schema_is_scoped_constrained_and_reversible() -> None:
                     {**ids, "request_hash": "a" * 64},
                 )
                 conn.commit()
+                conn.execute(
+                    text("""
+                        INSERT INTO paper_entries
+                            (id, tenant_id, sheet_id, attempt_id, entered_by,
+                             idempotency_key, request_hash, result)
+                        VALUES
+                            (gen_random_uuid(), :north, :sheet_two, :attempt,
+                             :owner, 'entry-key-0001', :request_hash,
+                             '{"status": "graded"}'::jsonb)
+                    """),
+                    {**ids, "request_hash": "a" * 64},
+                )
+                conn.commit()
+                same_key = conn.execute(
+                    text("""
+                        SELECT count(*) FROM paper_entries
+                        WHERE tenant_id = :north
+                          AND idempotency_key = 'entry-key-0001'
+                    """),
+                    ids,
+                ).scalar_one()
+                assert same_key == 2
 
                 with pytest.raises(IntegrityError):
                     conn.execute(
@@ -411,7 +436,7 @@ def test_hybrid_schema_is_scoped_constrained_and_reversible() -> None:
                                  student_id, created_by)
                             VALUES
                                 (gen_random_uuid(), :north, :assignment,
-                                 :variant, 'ABCDEFGH24', :student, :owner)
+                                 :variant, 'ABCDEFGH25', :student, :owner)
                         """),
                         ids,
                     )

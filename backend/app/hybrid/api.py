@@ -46,6 +46,12 @@ class GenerateInput(BaseModel):
     variant_id: UUID
 
 
+class AssignInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    student_id: UUID
+
+
 class EntryAnswerInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -173,6 +179,13 @@ def sheet_reader(staff: Staff, assignment: assessments_store.Assignment) -> None
     require_owner(staff, assignment)
 
 
+def variant_reader(staff: Staff, assignment: assessments_store.Assignment) -> None:
+    reader(staff)
+    if SUMMARY_ROLES.intersection(staff.roles):
+        return
+    require_owner(staff, assignment)
+
+
 def assignment_for(
     conn, tenant_id: UUID, assignment_id: UUID
 ) -> assessments_store.Assignment:
@@ -246,6 +259,12 @@ def attempt_view(attempt: store.AttemptInfo | None) -> AttemptView | None:
     )
 
 
+def attempt_status(row: store.PaperSheet) -> str:
+    if row.student is None:
+        return "unassigned"
+    return row.attempt.status if row.attempt else "absent"
+
+
 def sheet_view(row: store.PaperSheet) -> dict[str, Any]:
     return SheetView(
         id=row.id,
@@ -254,11 +273,7 @@ def sheet_view(row: store.PaperSheet) -> dict[str, Any]:
         variant_label=row.variant_label,
         student=student_view(row.student),
         attempt_id=row.attempt.id if row.attempt else None,
-        attempt_status=(
-            row.attempt.status
-            if row.attempt
-            else ("absent" if row.student is not None else None)
-        ),
+        attempt_status=attempt_status(row),
     ).model_dump(mode="json")
 
 
@@ -338,9 +353,7 @@ def list_variants(
     staff = scoped_staff(tenant_id, context[0])
     with auth_engine(request).connect() as conn:
         assignment = assignment_for(conn, staff.tenant_id, assignment_id)
-        if "teacher" not in staff.roles:
-            raise forbidden()
-        require_owner(staff, assignment)
+        variant_reader(staff, assignment)
         return [
             variant_view(row)
             for row in store.variants(conn, staff.tenant_id, assignment.exam_version_id)
@@ -358,9 +371,7 @@ def read_variant(
     staff = scoped_staff(tenant_id, context[0])
     with auth_engine(request).connect() as conn:
         assignment = assignment_for(conn, staff.tenant_id, assignment_id)
-        if "teacher" not in staff.roles:
-            raise forbidden()
-        require_owner(staff, assignment)
+        variant_reader(staff, assignment)
         row = variant_for(conn, staff.tenant_id, assignment, variant_id)
         return variant_detail_view(conn, staff.tenant_id, row)
 
@@ -376,9 +387,7 @@ def print_variant(
     staff = scoped_staff(tenant_id, context[0])
     with auth_engine(request).connect() as conn:
         assignment = assignment_for(conn, staff.tenant_id, assignment_id)
-        if "teacher" not in staff.roles:
-            raise forbidden()
-        require_owner(staff, assignment)
+        variant_reader(staff, assignment)
         row = variant_for(conn, staff.tenant_id, assignment, variant_id)
         items = store.variant_items(conn, staff.tenant_id, row.id)
         sheets = store.sheets_for_assignment(
@@ -543,7 +552,7 @@ def create_paper_entry(
                 staff.tenant_id,
                 row,
                 key=key,
-                request_hash=domain.request_hash(code, answers),
+                request_hash=domain.request_hash(row.id, code, answers),
                 answers=answers,
                 entered_by=staff.user_id,
             )
@@ -555,3 +564,53 @@ def create_paper_entry(
             ) from None
         except store.InvalidEntry as error:
             raise StaffHTTPError(422, "invalid_entry", str(error)) from None
+
+
+@router.post("/paper/sheets/{sheet_id}/assign")
+def assign_paper_sheet(
+    tenant_id: UUID,
+    sheet_id: UUID,
+    data: AssignInput,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> dict[str, Any]:
+    staff = writer(request, context, tenant_id)
+    with auth_engine(request).begin() as conn:
+        current = store.sheet(conn, staff.tenant_id, sheet_id, lock=True)
+        if current is None:
+            raise sheet_not_found()
+        assignment = assignment_for(conn, staff.tenant_id, current.assignment_id)
+        require_owner(staff, assignment)
+        enrolled = store.enrollment(
+            conn, staff.tenant_id, assignment.group_id, data.student_id
+        )
+        if enrolled is None:
+            raise StaffHTTPError(
+                422,
+                "invalid_sheet",
+                "The student is not enrolled in the assignment group",
+            )
+        try:
+            store.assign_sheet(
+                conn,
+                staff.tenant_id,
+                current,
+                data.student_id,
+                staff.user_id,
+            )
+        except store.SheetAlreadyEntered:
+            raise StaffHTTPError(
+                409,
+                "sheet_already_entered",
+                "The sheet already has a paper entry",
+            ) from None
+        except store.StudentSheetConflict:
+            raise StaffHTTPError(
+                409,
+                "sheet_conflict",
+                "The student already has a sheet for this variant",
+            ) from None
+        row = store.sheet(conn, staff.tenant_id, sheet_id)
+    if row is None:
+        raise sheet_not_found()
+    return paper_view(row)

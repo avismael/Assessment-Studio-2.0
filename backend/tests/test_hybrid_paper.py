@@ -307,7 +307,7 @@ def make_exam(client: TestClient, csrf: str, ids) -> dict:
         headers=write_headers(csrf),
     )
     assert assignment.status_code == 201, assignment.text
-    return assignment.json()
+    return {**assignment.json(), "question_versions": versions}
 
 
 def create_variant(client, csrf, tenant_id, assignment_id, label="A") -> dict:
@@ -371,6 +371,14 @@ def _assignment_sheet(client, csrf, tenant_id, assignment_id, variant_id, studen
     )
 
 
+def assign_sheet(client, csrf, tenant_id, sheet_id, student_id):
+    return client.post(
+        f"{API}/tenants/{tenant_id}/paper/sheets/{sheet_id}/assign",
+        json={"student_id": str(student_id)},
+        headers=write_headers(csrf),
+    )
+
+
 def test_first_entry_creates_and_grades_the_paper_attempt(scenario) -> None:
     app, ids, emails, engine = scenario
     tenant = ids["north"]
@@ -389,9 +397,11 @@ def test_first_entry_creates_and_grades_the_paper_attempt(scenario) -> None:
             assert set(sheet["student"]) == STUDENT_FIELDS
 
         detail = variant_detail(teacher, tenant, assignment["id"], variant["id"])
-        item_one, item_two = detail["items"]
-        assert item_one["position"] == 0
-        assert item_two["position"] == 1
+        by_question = {item["question_version_id"]: item for item in detail["items"]}
+        question_one, question_two = assignment["question_versions"]
+        item_one = by_question[question_one]
+        item_two = by_question[question_two]
+        assert {item_one["position"], item_two["position"]} == {0, 1}
 
         sheet = next(row for row in sheets if row["student"]["external_id"] == "00123")
         code = sheet["code"]
@@ -472,14 +482,21 @@ def test_first_entry_creates_and_grades_the_paper_attempt(scenario) -> None:
                 {"tenant": tenant},
             ).one()
         assert [(str(row[0]), row[1]) for row in item_rows] == [
-            (item_one["question_version_id"], 0),
-            (item_two["question_version_id"], 1),
+            (item["question_version_id"], item["position"]) for item in detail["items"]
         ]
-        assert [(row[0], row[1]) for row in answer_rows] == [(0, 1), (1, 1)]
-        assert [(row[1], row[2], row[3]) for row in revisions] == [
-            ("objective", "confirmed", Decimal("5.00")),
-            ("objective", "confirmed", Decimal("0.00")),
-        ]
+        expected_answers = sorted(
+            (item["position"], 1) for item in (item_one, item_two)
+        )
+        assert [(row[0], row[1]) for row in answer_rows] == expected_answers
+        expected_revisions = sorted(
+            [
+                (item_one["position"], "objective", "confirmed", Decimal("5.00")),
+                (item_two["position"], "objective", "confirmed", Decimal("0.00")),
+            ]
+        )
+        assert [(row[0], row[1], row[2], row[3]) for row in revisions] == (
+            expected_revisions
+        )
         assert audit.action == "paper.entry"
         assert audit.target_type == "paper_sheet"
         assert str(audit.target_id) == sheet["id"]
@@ -558,13 +575,19 @@ def test_first_entry_creates_and_grades_the_paper_attempt(scenario) -> None:
                 """),
                 {"tenant": tenant},
             ).all()
-        assert [(row[0], row[1]) for row in revisions] == [
-            (0, Decimal("5.00")),
-            (0, Decimal("5.00")),
-            (1, Decimal("0.00")),
-            (1, Decimal("5.00")),
+        revision_history: dict[int, list[Decimal]] = {}
+        for row in revisions:
+            revision_history.setdefault(row[0], []).append(row[1])
+        assert revision_history[item_one["position"]] == [Decimal("5.00")]
+        assert revision_history[item_two["position"]] == [
+            Decimal("0.00"),
+            Decimal("5.00"),
         ]
-        assert [(row[0], row[1]) for row in answer_revisions] == [(0, 2), (1, 2)]
+        revision_by_position = {row[0]: row[1] for row in answer_revisions}
+        assert revision_by_position == {
+            item_one["position"]: 1,
+            item_two["position"]: 2,
+        }
         assert [row.metadata["outcome"] for row in audit_rows] == [
             "created",
             "corrected",
@@ -675,6 +698,139 @@ def test_unassigned_sheet_and_invalid_keys_are_rejected(scenario) -> None:
                 ).scalar_one()
                 == 4
             )
+
+
+def test_assign_sheet_student_before_and_after_entry(scenario) -> None:
+    app, ids, emails, engine = scenario
+    tenant = ids["north"]
+    with ExitStack() as stack:
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher2 = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        director = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        supervisor = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        south = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(teacher, emails["teacher"], tenant)
+        csrf2 = login(teacher2, emails["teacher2"], tenant)
+        admin_csrf = login(admin, emails["admin"], tenant)
+        director_csrf = login(director, emails["director"], tenant)
+        supervisor_csrf = login(supervisor, emails["supervisor"], tenant)
+        south_csrf = login(south, emails["south_admin"], ids["south"])
+        assignment = make_exam(teacher, csrf, ids)
+        variant = create_variant(teacher, csrf, tenant, assignment["id"])
+        blank = _assignment_sheet(
+            teacher, csrf, tenant, assignment["id"], variant["id"], None
+        )
+        assert blank.status_code == 201, blank.text
+        sheet = blank.json()
+        sheet_id = sheet["id"]
+        code = sheet["code"]
+        sheets_path = f"{API}/tenants/{tenant}/assignments/{assignment['id']}/sheets"
+        paper_path = f"{API}/tenants/{tenant}/paper/sheets/{code}"
+        assign_path = f"{API}/tenants/{tenant}/paper/sheets/{sheet_id}/assign"
+
+        assert sheet["student"] is None
+        assert sheet["attempt_status"] == "unassigned"
+        listing = teacher.get(sheets_path)
+        assert listing.status_code == 200, listing.text
+        listed = next(row for row in listing.json() if row["code"] == code)
+        assert listed["student"] is None
+        assert listed["attempt_status"] == "unassigned"
+        detail = teacher.get(paper_path)
+        assert detail.status_code == 200, detail.text
+        assert detail.json()["student"] is None
+        assert detail.json()["attempt"] is None
+
+        assigned = assign_sheet(teacher, csrf, tenant, sheet_id, ids["student_one"])
+        assert assigned.status_code == 200, assigned.text
+        assert assigned.json()["student"]["external_id"] == "00123"
+        assert assigned.json()["attempt"] is None
+
+        reassigned = assign_sheet(teacher, csrf, tenant, sheet_id, ids["student_two"])
+        assert reassigned.status_code == 200, reassigned.text
+        assert reassigned.json()["student"]["external_id"] == "00124"
+
+        outside = assign_sheet(teacher, csrf, tenant, sheet_id, ids["student_south"])
+        assert outside.status_code == 422, outside.text
+        assert outside.json()["code"] == "invalid_sheet"
+
+        for actor, token, status, code_name in (
+            (teacher2, csrf2, 404, "assignment_not_found"),
+            (admin, admin_csrf, 403, "permission_denied"),
+            (director, director_csrf, 403, "permission_denied"),
+            (supervisor, supervisor_csrf, 403, "permission_denied"),
+            (south, south_csrf, 404, "tenant_not_found"),
+        ):
+            response = actor.post(
+                assign_path,
+                json={"student_id": str(ids["student_three"])},
+                headers=write_headers(token),
+            )
+            assert response.status_code == status, response.text
+            assert response.json()["code"] == code_name
+        assert (
+            teacher.post(
+                f"{API}/tenants/{ids['south']}/paper/sheets/{sheet_id}/assign",
+                json={"student_id": str(ids["student_south"])},
+                headers=write_headers(csrf),
+            ).status_code
+            == 404
+        )
+        for headers, expected in (
+            ({"X-CSRF-Token": csrf}, "invalid_origin"),
+            ({"Origin": ORIGIN}, "invalid_csrf"),
+        ):
+            response = teacher.post(
+                assign_path,
+                json={"student_id": str(ids["student_three"])},
+                headers=headers,
+            )
+            assert response.status_code == 403
+            assert response.json()["code"] == expected
+
+        variant_items = variant_detail(
+            teacher, tenant, assignment["id"], variant["id"]
+        )["items"]
+        answers = [
+            {
+                "item_id": variant_items[0]["item_id"],
+                "response": {"option_id": "a"},
+            }
+        ]
+        entered = enter(teacher, csrf, tenant, code, "assign-key-0001", answers)
+        assert entered.status_code == 200, entered.text
+        assert entered.json()["status"] == "graded"
+
+        blocked = assign_sheet(teacher, csrf, tenant, sheet_id, ids["student_three"])
+        assert blocked.status_code == 409, blocked.text
+        assert blocked.json()["code"] == "sheet_already_entered"
+        after = teacher.get(paper_path)
+        assert after.status_code == 200, after.text
+        assert after.json()["student"]["external_id"] == "00124"
+        assert after.json()["attempt"]["status"] == "graded"
+
+        with engine.connect() as conn:
+            events = conn.execute(
+                text("""
+                    SELECT actor_user_id, target_type, target_id, metadata
+                    FROM audit_events
+                    WHERE tenant_id = :tenant AND action = 'paper.assign'
+                    ORDER BY created_at, id
+                """),
+                {"tenant": tenant},
+            ).all()
+        assert len(events) == 2
+        assert [row.metadata["outcome"] for row in events] == [
+            "assigned",
+            "reassigned",
+        ]
+        assert events[0].metadata["previous_student_id"] is None
+        assert events[1].metadata["previous_student_id"] == str(ids["student_one"])
+        assert events[0].metadata["sheet_code"] == code
+        for row in events:
+            assert row.actor_user_id == ids["teacher"]
+            assert row.target_type == "paper_sheet"
+            assert str(row.target_id) == sheet_id
 
 
 def test_paper_permissions_and_cross_tenant(scenario) -> None:

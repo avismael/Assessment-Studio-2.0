@@ -461,7 +461,16 @@ def test_variant_permissions_roles_and_csrf(scenario) -> None:
             )
             assert response.status_code == status, response.text
             assert response.json()["code"] == code
+        for actor, status in ((teacher2, 404), (supervisor, 403), (south, 404)):
             assert actor.get(detail_path).status_code == status
+            assert actor.get(path).status_code == status
+        for actor in (admin, director):
+            allowed = actor.get(detail_path)
+            assert allowed.status_code == 200, allowed.text
+            assert allowed.json()["label"] == "A"
+            listing = actor.get(path)
+            assert listing.status_code == 200, listing.text
+            assert [row["label"] for row in listing.json()] == ["A"]
 
         for headers, code in (
             ({"X-CSRF-Token": csrf}, "invalid_origin"),

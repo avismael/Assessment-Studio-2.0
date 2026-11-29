@@ -88,8 +88,9 @@ def qr_payload(
     )
 
 
-def request_hash(code: str, answers: list[dict[str, Any]]) -> str:
+def request_hash(sheet_id: UUID, code: str, answers: list[dict[str, Any]]) -> str:
     payload = {
+        "sheet_id": str(sheet_id),
         "sheet": code,
         "answers": [
             {"item_id": str(answer["item_id"]), "response": answer["response"]}

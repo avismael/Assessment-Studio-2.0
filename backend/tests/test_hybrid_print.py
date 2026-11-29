@@ -198,7 +198,37 @@ def make_question(
     return response.json()["version_id"]
 
 
-def make_exam(client: TestClient, csrf: str, ids) -> dict:
+def make_typed_question(
+    client: TestClient,
+    csrf: str,
+    tenant_id,
+    subject_id,
+    *,
+    question_type: str,
+    stem: str,
+    body: dict,
+    answer_key: dict,
+) -> str:
+    response = client.post(
+        f"{API}/tenants/{tenant_id}/questions",
+        json={
+            "subject_id": str(subject_id),
+            "type": question_type,
+            "stem": stem,
+            "points": "5.00",
+            "bloom": "apply",
+            "difficulty": 3,
+            "tags": ["synthetic"],
+            "body": body,
+            "answer_key": answer_key,
+        },
+        headers=write_headers(csrf),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["version_id"]
+
+
+def publish_assignment(client: TestClient, csrf: str, ids, versions) -> dict:
     tenant_id = ids["north"]
     now = datetime.now(timezone.utc)
     created = client.post(
@@ -208,10 +238,6 @@ def make_exam(client: TestClient, csrf: str, ids) -> dict:
     )
     assert created.status_code == 201, created.text
     assessment_id = created.json()["id"]
-    versions = [
-        make_question(client, csrf, tenant_id, ids["math"], stem=f"Pregunta {index}")
-        for index in (1, 2)
-    ]
     version = client.post(
         f"{API}/tenants/{tenant_id}/assessments/{assessment_id}/versions",
         json={
@@ -257,6 +283,14 @@ def make_exam(client: TestClient, csrf: str, ids) -> dict:
     )
     assert assignment.status_code == 201, assignment.text
     return assignment.json()
+
+
+def make_exam(client: TestClient, csrf: str, ids) -> dict:
+    versions = [
+        make_question(client, csrf, ids["north"], ids["math"], stem=f"Pregunta {index}")
+        for index in (1, 2)
+    ]
+    return publish_assignment(client, csrf, ids, versions)
 
 
 def create_variants(client, csrf, tenant_id, assignment_id, labels):
@@ -350,6 +384,138 @@ def test_print_document_has_layout_sheets_and_qr_without_keys(scenario) -> None:
         assert sorted(expected) == sorted(labels.values())
 
 
+def test_print_renders_matching_ordering_fill_blank_and_answer_lines(scenario) -> None:
+    app, ids, emails, engine = scenario
+    tenant = ids["north"]
+    with ExitStack() as stack:
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(teacher, emails["teacher"], tenant)
+        tenant_id = ids["north"]
+        versions = [
+            make_typed_question(
+                teacher,
+                csrf,
+                tenant_id,
+                ids["math"],
+                question_type="matching",
+                stem="Relacionar sintético",
+                body={
+                    "left": [
+                        {"id": "l1", "text": "Izquierda Uno"},
+                        {"id": "l2", "text": "Izquierda Dos"},
+                    ],
+                    "right": [
+                        {"id": "r1", "text": "Derecha Uno"},
+                        {"id": "r2", "text": "Derecha Dos"},
+                    ],
+                },
+                answer_key={"pairs": {"l1": "r1", "l2": "r2"}},
+            ),
+            make_typed_question(
+                teacher,
+                csrf,
+                tenant_id,
+                ids["math"],
+                question_type="ordering",
+                stem="Ordenar sintético",
+                body={
+                    "items": [
+                        {"id": "o1", "text": "Paso Uno"},
+                        {"id": "o2", "text": "Paso Dos"},
+                        {"id": "o3", "text": "Paso Tres"},
+                    ]
+                },
+                answer_key={"order": ["o1", "o2", "o3"]},
+            ),
+            make_typed_question(
+                teacher,
+                csrf,
+                tenant_id,
+                ids["math"],
+                question_type="fill_blank",
+                stem="Color {{b1}} y número {{b2}}",
+                body={
+                    "blanks": [
+                        {"id": "b1", "prompt": "Primer color"},
+                        {"id": "b2", "prompt": "Segundo número"},
+                    ]
+                },
+                answer_key={
+                    "blanks": {"b1": ["rojo"], "b2": ["dos"]},
+                    "case_sensitive": False,
+                },
+            ),
+            make_typed_question(
+                teacher,
+                csrf,
+                tenant_id,
+                ids["math"],
+                question_type="numeric",
+                stem="Valor numérico",
+                body={},
+                answer_key={"value": "1.5", "tolerance": "0.25"},
+            ),
+            make_typed_question(
+                teacher,
+                csrf,
+                tenant_id,
+                ids["math"],
+                question_type="short_answer",
+                stem="Respuesta corta",
+                body={},
+                answer_key={"accepted": ["Corazón"], "case_sensitive": False},
+            ),
+            make_typed_question(
+                teacher,
+                csrf,
+                tenant_id,
+                ids["math"],
+                question_type="true_false",
+                stem="Verdadero o falso",
+                body={},
+                answer_key={"correct": True},
+            ),
+        ]
+        assignment = publish_assignment(teacher, csrf, ids, versions)
+        variant = create_variants(teacher, csrf, tenant, assignment["id"], ["A"])[0]
+        generate_sheets(teacher, csrf, tenant, assignment["id"], variant["id"])
+        path = (
+            f"{API}/tenants/{tenant}/assignments/{assignment['id']}"
+            f"/print/{variant['id']}"
+        )
+        response = teacher.get(path)
+        assert response.status_code == 200, response.text
+        html = response.text
+        assert response.text == teacher.get(path).text
+
+        for text in (
+            "Izquierda Uno",
+            "Izquierda Dos",
+            "Derecha Uno",
+            "Derecha Dos",
+            "Paso Uno",
+            "Paso Dos",
+            "Paso Tres",
+            "Primer color",
+            "Segundo número",
+        ):
+            assert text in html
+        assert html.count('class="match-columns"') == 1
+        assert html.count('class="order-items"') == 1
+        assert html.count('class="blank-line"') == 2
+        assert "{{b1}}" not in html
+        assert "{{b2}}" not in html
+        assert html.count('class="answer-lines"') == 2
+        assert "Verdadero" in html and "Falso" in html
+        for identifier in ("l1", "l2", "r1", "r2", "o1", "o2", "o3"):
+            assert f'"{identifier}"' not in html
+        assert "rojo" not in html
+        assert "Corazón" not in html
+        assert "answer_key" not in html
+        assert "correct" not in html.lower()
+        assert html.count('class="answer-sheet"') == 4
+
+
 def test_print_invalid_variant_and_permissions(scenario) -> None:
     app, ids, emails, engine = scenario
     tenant = ids["north"]
@@ -372,8 +538,11 @@ def test_print_invalid_variant_and_permissions(scenario) -> None:
         assert teacher.get(f"{base}/{uuid4()}").status_code == 404
         assert teacher.get(f"{base}/{variant['id']}").status_code == 200
         assert teacher2.get(f"{base}/{variant['id']}").status_code == 404
-        assert admin.get(f"{base}/{variant['id']}").status_code == 403
-        assert director.get(f"{base}/{variant['id']}").status_code == 403
+        for actor in (admin, director):
+            allowed = actor.get(f"{base}/{variant['id']}")
+            assert allowed.status_code == 200, allowed.text
+            assert allowed.headers["content-type"].startswith("text/html")
+            assert "Pregunta 1" in allowed.text
         assert supervisor.get(f"{base}/{variant['id']}").status_code == 403
         assert (
             south.get(

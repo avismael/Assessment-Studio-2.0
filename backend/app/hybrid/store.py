@@ -23,6 +23,14 @@ class InvalidEntry(Exception):
     """The paper entry cannot be applied to the sheet."""
 
 
+class SheetAlreadyEntered(Exception):
+    """The sheet already has a paper entry and cannot be reassigned."""
+
+
+class StudentSheetConflict(Exception):
+    """The student already owns another sheet for this variant."""
+
+
 @dataclass(frozen=True)
 class Variant:
     id: UUID
@@ -463,12 +471,15 @@ def create_sheet(
     raise InvalidEntry("could not allocate a sheet code")
 
 
-def sheet(conn: Connection, tenant_id: UUID, sheet_id: UUID) -> PaperSheet | None:
+def sheet(
+    conn: Connection, tenant_id: UUID, sheet_id: UUID, *, lock: bool = False
+) -> PaperSheet | None:
     row = conn.execute(
         text(f"""
             SELECT {_SHEET_COLUMNS}
             {_SHEET_JOINS}
             WHERE ps.tenant_id = :tenant AND ps.id = :sheet
+            {"FOR UPDATE OF ps" if lock else ""}
         """),
         {"tenant": tenant_id, "sheet": sheet_id},
     ).one_or_none()
@@ -519,6 +530,61 @@ def sheets_for_assignment(
         parameters,
     )
     return [_row_sheet(row) for row in rows]
+
+
+def assign_sheet(
+    conn: Connection,
+    tenant_id: UUID,
+    current: PaperSheet,
+    student_id: UUID,
+    actor: UUID,
+) -> UUID | None:
+    entered = conn.scalar(
+        text("""
+            SELECT EXISTS (
+                SELECT 1 FROM paper_entries
+                WHERE tenant_id = :tenant AND sheet_id = :sheet
+            )
+        """),
+        {"tenant": tenant_id, "sheet": current.id},
+    )
+    if entered:
+        raise SheetAlreadyEntered
+    existing = sheet_for_student(
+        conn,
+        tenant_id,
+        current.assignment_id,
+        current.variant_id,
+        student_id,
+    )
+    if existing is not None and existing != current.id:
+        raise StudentSheetConflict
+    previous = current.student.id if current.student is not None else None
+    conn.execute(
+        text("""
+            UPDATE paper_sheets
+            SET student_id = :student
+            WHERE tenant_id = :tenant AND id = :sheet
+        """),
+        {"tenant": tenant_id, "student": student_id, "sheet": current.id},
+    )
+    grading_store.insert_audit_event(
+        conn,
+        tenant_id,
+        actor,
+        "paper.assign",
+        "paper_sheet",
+        current.id,
+        "success",
+        uuid4(),
+        {
+            "sheet_code": current.code,
+            "student_id": str(student_id),
+            "previous_student_id": str(previous) if previous is not None else None,
+            "outcome": "reassigned" if previous is not None else "assigned",
+        },
+    )
+    return previous
 
 
 def _create_attempt(conn: Connection, tenant_id: UUID, current: PaperSheet) -> UUID:
@@ -613,10 +679,11 @@ def record_entry(
     existing = conn.execute(
         text("""
             SELECT request_hash, result FROM paper_entries
-            WHERE tenant_id = :tenant AND idempotency_key = :key
+            WHERE tenant_id = :tenant AND sheet_id = :sheet
+              AND idempotency_key = :key
             FOR UPDATE
         """),
-        {"tenant": tenant_id, "key": key},
+        {"tenant": tenant_id, "sheet": current.id, "key": key},
     ).one_or_none()
     if existing is not None:
         if existing.request_hash == request_hash:
@@ -650,11 +717,29 @@ def record_entry(
         {"tenant": tenant_id, "attempt": attempt_id},
     ).all()
     mapping = {row[1]: row[0] for row in attempt_items}
+    existing_answers = {
+        row[0]: row[1]
+        for row in conn.execute(
+            text("""
+                SELECT a.attempt_item_id, a.response
+                FROM answers AS a
+                JOIN attempt_items AS i
+                  ON i.tenant_id = a.tenant_id AND i.id = a.attempt_item_id
+                WHERE a.tenant_id = :tenant AND i.attempt_id = :attempt
+            """),
+            {"tenant": tenant_id, "attempt": attempt_id},
+        )
+    }
     written: list[UUID] = []
     for item, response in normalized:
         attempt_item_id = mapping.get(item.question_version_id)
         if attempt_item_id is None:
             raise InvalidEntry("the attempt is missing a variant item")
+        if (
+            attempt_item_id in existing_answers
+            and existing_answers[attempt_item_id] == response
+        ):
+            continue
         conn.execute(
             text("""
                 INSERT INTO answers

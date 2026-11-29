@@ -1,6 +1,7 @@
 """Print-ready HTML for paper variants and answer sheets with inline QR."""
 
 import re
+from hashlib import sha256
 from html import escape
 from typing import Any
 from uuid import UUID
@@ -31,6 +32,15 @@ h1 { font-size: 22px; margin: 6px 0; }
 .stem { font-size: 13px; margin: 0 0 8px; }
 .options { margin: 0; padding-left: 22px; }
 .options li { margin: 3px 0; }
+.match-columns { display: flex; gap: 24px; margin: 6px 0; }
+.match-columns > div { flex: 1; }
+.match-columns h3 { font-size: 12px; margin: 0 0 4px; }
+.match-list, .order-items { margin: 0; padding-left: 20px; }
+.match-list li, .order-items li { margin: 3px 0; }
+.blank-lines { margin: 6px 0; }
+.blank-line { display: flex; align-items: center; gap: 10px; margin: 6px 0; }
+.blank-number { width: 22px; font-weight: 700; }
+.blank-prompt { min-width: 120px; font-size: 12px; }
 .answer-lines { border-bottom: 1px solid #9ca3af; height: 20px; }
 .answer-sheet {
   page-break-before: always;
@@ -89,15 +99,84 @@ def _stem(item: store.VariantItem) -> str:
     return stem
 
 
+def _entries(value: Any) -> list[dict[str, Any]]:
+    if not isinstance(value, list):
+        return []
+    return [entry for entry in value if isinstance(entry, dict)]
+
+
+def _list_items(entries: list[dict[str, Any]], css: str) -> str:
+    rendered = "".join(
+        f"<li>{escape(str(entry.get('text', '')))}</li>" for entry in entries
+    )
+    return f'<ol class="{css}">{rendered}</ol>'
+
+
+def _shuffled(entries: list[dict[str, Any]], key: str) -> list[dict[str, Any]]:
+    return sorted(
+        entries,
+        key=lambda entry: sha256(f"{key}:{entry.get('id')}".encode()).hexdigest(),
+    )
+
+
+def _matching_body(item: store.VariantItem) -> str:
+    body = item.body if isinstance(item.body, dict) else {}
+    left = _entries(body.get("left"))
+    right = _entries(body.get("right"))
+    if not left or not right:
+        return '<div class="answer-lines"></div>'
+    return (
+        '<div class="match-columns">'
+        f"<div><h3>Columna A</h3>{_list_items(left, 'match-list')}</div>"
+        f"<div><h3>Columna B</h3>{_list_items(right, 'match-list')}</div>"
+        "</div>"
+    )
+
+
+def _ordering_body(item: store.VariantItem) -> str:
+    body = item.body if isinstance(item.body, dict) else {}
+    entries = _shuffled(_entries(body.get("items")), str(item.item_id))
+    if not entries:
+        return '<div class="answer-lines"></div>'
+    return _list_items(entries, "order-items")
+
+
+def _fill_blank_body(item: store.VariantItem) -> str:
+    body = item.body if isinstance(item.body, dict) else {}
+    blanks = _entries(body.get("blanks"))
+    if not blanks:
+        return '<div class="answer-lines"></div>'
+    lines = "".join(
+        '<div class="blank-line">'
+        f'<span class="blank-number">{index}.</span>'
+        '<span class="blank-prompt">'
+        f"{escape(str(blank.get('prompt', f'Respuesta {index}')))}</span>"
+        '<span class="answer-box"></span></div>'
+        for index, blank in enumerate(blanks, start=1)
+    )
+    return f'<div class="blank-lines">{lines}</div>'
+
+
 def _question(index: int, item: store.VariantItem) -> str:
-    options = _option_entries(item) if item.type in domain.CHOICE_TYPES else []
-    if options:
-        letters = _letters(len(options))
-        rendered = "".join(
-            f"<li>{letter}. {escape(str(option.get('text', '')))}</li>"
-            for letter, option in zip(letters, options, strict=True)
-        )
-        body = f'<ol class="options">{rendered}</ol>'
+    if item.type in domain.CHOICE_TYPES:
+        options = _option_entries(item)
+        if options:
+            letters = _letters(len(options))
+            rendered = "".join(
+                f"<li>{letter}. {escape(str(option.get('text', '')))}</li>"
+                for letter, option in zip(letters, options, strict=True)
+            )
+            body = f'<ol class="options">{rendered}</ol>'
+        else:
+            body = '<div class="answer-lines"></div>'
+    elif item.type == "matching":
+        body = _matching_body(item)
+    elif item.type == "ordering":
+        body = _ordering_body(item)
+    elif item.type == "fill_blank":
+        body = _fill_blank_body(item)
+    elif item.type == "true_false":
+        body = '<ol class="options"><li>Verdadero</li><li>Falso</li></ol>'
     else:
         body = '<div class="answer-lines"></div>'
     return (

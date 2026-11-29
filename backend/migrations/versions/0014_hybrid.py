@@ -193,6 +193,7 @@ def upgrade() -> None:
         ),
         sa.UniqueConstraint(
             "tenant_id",
+            "sheet_id",
             "idempotency_key",
             name="uq_paper_entries_tenant_idempotency_key",
         ),
