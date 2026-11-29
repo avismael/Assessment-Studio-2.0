@@ -72,6 +72,9 @@ SEEDED_TABLES = (
     "attempt_messages",
     "attempt_commands",
     "assignment_sequences",
+    "library_items",
+    "ai_jobs",
+    "ai_candidates",
 )
 
 
@@ -165,8 +168,8 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
     counts, digests, answers, attempt = _snapshot(engine)
     assert counts == {
         "tenants": 2,
-        "users": 4,
-        "memberships": 4,
+        "users": 5,
+        "memberships": 5,
         "subjects": 2,
         "groups": 2,
         "students": 3,
@@ -188,6 +191,9 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
         "attempt_messages": 1,
         "attempt_commands": 0,
         "assignment_sequences": 1,
+        "library_items": 3,
+        "ai_jobs": 1,
+        "ai_candidates": 2,
     }
 
     with engine.connect() as conn:
@@ -374,6 +380,32 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
     assert message.acknowledged_at is None and message.size > 0
     assert sequence == 4
     assert event_types == ["network_lost", "visibility_hidden", "visibility_hidden"]
+
+    with engine.connect() as conn:
+        library = {
+            row.status: (row.type, row.license, row.answer_key)
+            for row in conn.execute(
+                text("SELECT status, type, license, answer_key FROM library_items")
+            )
+        }
+        job = conn.execute(text("SELECT status, kind, error_code FROM ai_jobs")).one()
+        candidates = conn.execute(
+            text("SELECT status, position FROM ai_candidates ORDER BY position")
+        ).all()
+
+    assert set(library) == {"approved", "in_review", "draft"}
+    assert library["approved"][0] == "single_choice"
+    assert library["approved"][1] == "CC BY-SA 4.0"
+    assert library["approved"][2] == {"correct": "a"}
+    assert (job.status, job.kind, job.error_code) == (
+        "succeeded",
+        "generate_items",
+        None,
+    )
+    assert [(row.status, row.position) for row in candidates] == [
+        ("proposed", 0),
+        ("proposed", 1),
+    ]
 
 
 def test_seed_demo_second_run_adds_no_rows(database):

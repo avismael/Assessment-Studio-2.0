@@ -1,4 +1,6 @@
-from contextlib import ExitStack
+import concurrent.futures
+import time
+from contextlib import ExitStack, contextmanager
 
 import pytest
 from fastapi.testclient import TestClient
@@ -39,8 +41,36 @@ def ws_headers(client: TestClient) -> dict[str, str]:
     return {"cookie": "; ".join(cookies)} if cookies else {}
 
 
+@contextmanager
+def connect(client: TestClient, path: str):
+    """Open a socket, retrying the Starlette TestClient portal race.
+
+    ``WebSocketTestSession.__enter__`` starts a blocking portal per socket.
+    When another portal is still shutting down, that start future can be
+    cancelled before the handshake, which surfaces as ``CancelledError`` at
+    entry. The retry is bounded and only covers the entry; once the socket is
+    open the block runs exactly once, so no assertion or mutation repeats.
+    """
+
+    last_error: BaseException | None = None
+    for _ in range(5):
+        session = client.websocket_connect(path, headers=ws_headers(client))
+        try:
+            session.__enter__()
+        except concurrent.futures.CancelledError as error:  # pragma: no cover - race
+            last_error = error
+            time.sleep(0.02)
+            continue
+        try:
+            yield session
+        finally:
+            session.__exit__(None, None, None)
+        return
+    raise last_error  # type: ignore[misc]
+
+
 def expect_close(client: TestClient, path: str, code: int) -> None:
-    with client.websocket_connect(path, headers=ws_headers(client)) as socket:
+    with connect(client, path) as socket:
         with pytest.raises(WebSocketDisconnect) as closed:
             socket.receive_json()
         assert closed.value.code == code
@@ -88,9 +118,7 @@ def test_websocket_snapshot_frames_and_sequence(scenario) -> None:
         admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
         admin_csrf = login(admin, emails["admin"], ids["north"])
 
-        with teacher.websocket_connect(
-            socket_path(assignment["id"]), headers=ws_headers(teacher)
-        ) as socket:
+        with connect(teacher, socket_path(assignment["id"])) as socket:
             snapshot = socket.receive_json()
             assert set(snapshot) == {
                 "event_id",
@@ -188,9 +216,7 @@ def test_websocket_emits_incident_frames(scenario) -> None:
         admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
         admin_csrf = login(admin, emails["admin"], ids["north"])
 
-        with teacher.websocket_connect(
-            socket_path(assignment["id"]), headers=ws_headers(teacher)
-        ) as socket:
+        with connect(teacher, socket_path(assignment["id"])) as socket:
             snapshot = socket.receive_json()
             sequence = snapshot["sequence"]
             response = post_events(
@@ -234,9 +260,7 @@ def test_websocket_session_revocation_closes_the_socket(
         admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
         admin_csrf = login(admin, emails["admin"], ids["north"])
 
-        with teacher.websocket_connect(
-            socket_path(assignment["id"]), headers=ws_headers(teacher)
-        ) as socket:
+        with connect(teacher, socket_path(assignment["id"])) as socket:
             socket.receive_json()
             with engine.begin() as conn:
                 conn.execute(
@@ -276,9 +300,7 @@ def test_websocket_membership_revocation_closes_the_socket(
         admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
         admin_csrf = login(admin, emails["admin"], ids["north"])
 
-        with teacher.websocket_connect(
-            socket_path(assignment["id"]), headers=ws_headers(teacher)
-        ) as socket:
+        with connect(teacher, socket_path(assignment["id"])) as socket:
             socket.receive_json()
             with engine.begin() as conn:
                 conn.execute(
@@ -317,7 +339,7 @@ def test_websocket_reconnect_resyncs_from_rest(scenario) -> None:
         admin_csrf = login(admin, emails["admin"], ids["north"])
         path = socket_path(assignment["id"])
 
-        with teacher.websocket_connect(path, headers=ws_headers(teacher)) as socket:
+        with connect(teacher, path) as socket:
             first = socket.receive_json()
             assert (
                 command(
@@ -345,7 +367,7 @@ def test_websocket_reconnect_resyncs_from_rest(scenario) -> None:
         )
         assert row["paused"] is True
 
-        with teacher.websocket_connect(path, headers=ws_headers(teacher)) as socket:
+        with connect(teacher, path) as socket:
             snapshot = socket.receive_json()
             assert snapshot["type"] == "snapshot"
             assert snapshot["sequence"] > last_sequence

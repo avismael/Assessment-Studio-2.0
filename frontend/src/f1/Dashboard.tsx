@@ -147,6 +147,12 @@ export function Dashboard({
             >
               Soporte en vivo F3
             </Link>
+            <Link
+              to="/app/f4"
+              className="btn btn-outline min-h-11 motion-reduce:transition-none"
+            >
+              IA y biblioteca F4
+            </Link>
             <button
               type="button"
               onClick={onLogout}

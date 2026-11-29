@@ -295,3 +295,69 @@ mostrar errores.
 
 El humo usa el build de producción en loopback (puerto 4173). En Ubuntu, si faltan dependencias
 del sistema, consultá los requisitos de Playwright antes de instalarlas.
+
+## Asistente de IA y biblioteca curada F4
+
+`/app/f4` muestra cuatro pestañas dentro de la sesión de personal: **Generar ítems**, **Revisar
+candidatos**, **Sugerir puntuación** y **Biblioteca curada**. El shell ya la conecta con
+`AiWorkspace` de `src/f4/AiWorkspace.tsx`; la ruta no existe fuera de una sesión autenticada.
+
+1. **Proveedor deshabilitado por defecto.** El backend ejecuta el trabajo en la petición y el `202`
+   trae el estado final (`succeeded` o `failed`) sin `error_code` ni `result`; el cliente lee el
+   detalle una vez para mostrar el código saneado. Un trabajo `queued` o `running` se sondea con un
+   límite visible. `provider_disabled` explica el camino manual y enlaza al banco de preguntas;
+   `timeout`, `invalid_output` e `invalid_suggestion` se muestran como errores accionables. El
+   formulario acepta `objective` e `indicator` opcionales (hasta 300 caracteres cada uno) y los envía
+   solo cuando no están vacíos; un `422 invalid_request` por un valor demasiado largo o con
+   caracteres de control se muestra junto al campo correspondiente, con `aria-invalid`, en lugar de
+   como un fallo silencioso. La copia aclara que la API no afirma alineación curricular salvo que se
+   proporcione una fuente.
+2. **Candidatos sin publicar.** El `payload` del candidato tiene exactamente las ocho claves de
+   contenido (`type`, `stem`, `body`, `answer_key`, `points`, `bloom`, `difficulty`, `tags`). La
+   materia viaja como `subject_id` de nivel superior al aceptar, nunca dentro del `payload`. Cada
+   candidato muestra tipo, enunciado, puntos, validaciones y, si ya se decidió, el motivo y la
+   versión creada. El docente puede editarlo con el editor de los ocho tipos del banco, aceptarlo
+   (crea una versión normal con el docente como autor) o rechazarlo con un motivo. Aceptar envía
+   `payload` solo cuando el candidato fue editado; una aceptación sin cambios conserva
+   `edited=false` y el servidor usa el contenido guardado. Aceptar no publica ninguna evaluación y
+   solo el docente autor del trabajo puede decidir.
+3. **Sugerencia de puntuación.** Se envían `{stem, criteria, answer}` con la forma exacta del
+   backend. La pantalla advierte que no se incluyan datos personales. La tabla muestra puntos por
+   criterio acotados por el servidor, justificación, incertidumbre (`low`/`medium`/`high`) y el
+   total calculado por el servidor. Un criterio por encima del máximo falla con
+   `invalid_suggestion`; la UI no muestra ningún estado aprobado. La nota final la registra el
+   docente en la revisión manual.
+4. **Biblioteca curada.** El ítem es plano: `subject_id`, `type`, `stem`, `body`, `points`, `bloom`,
+   `difficulty`, `tags`, `license`, `alt_text`, `source`, `status`, autoría y revisión. No hay
+   `title`, `payload` anidado ni `attribution`: el título visible es el enunciado y la atribución se
+   deriva de `source` y del id del ítem. Los estados son `draft`, `in_review`, `approved` y
+   `rejected`. El autor o curaduría editan y envían borradores; **solo curaduría** aprueba o rechaza,
+   y el rechazo exige una nota. Las demás cuentas ven los estados sin controles de aprobación.
+   Importar un ítem aprobado pide confirmación, muestra la atribución derivada y crea una versión
+   nueva en el banco; el `201` devuelve la pregunta/versión creada y la etiqueta `biblioteca` cuando
+   el límite de etiquetas lo permite. Solo docencia crea e importa. `alt_text` es un metadato de
+   accesibilidad: las imágenes y su carga llegarán con la fase de almacenamiento, así que el
+   formulario no insinúa una carga de archivos que todavía no existe.
+
+Todas las pestañas repiten el mismo límite: proveedor deshabilitado por defecto, solo datos
+sintéticos y la IA nunca decide la nota final. El token CSRF vive solo en memoria; ninguna clave de
+respuestas, PIN o token se guarda en `localStorage`, `sessionStorage` o IndexedDB. La API omite
+`answer_key` para quien no es autor ni curaduría y para el resumen de administración/dirección.
+
+Campos reales consumidos: `job_view` (incluido `request` para el docente autor), `candidate_view`
+(incluidos `rationale`, `decided_by`, `decided_at`, `question_id`, `question_version_id`) e
+`item_view`/`question_view` del banco. La solicitud de generación usa `topic`, `instructions`,
+`objective`, `indicator`, `subject_id`, `subject`, `bloom`, `difficulty`, `count`, `types`,
+`language` y `points`; `objective` e `indicator` solo se envían si no están vacíos. El backend no
+expone un título ni una atribución de biblioteca: la UI los deriva del enunciado, `source` y el id,
+sin inventar campos.
+
+`tests/f4-ai.spec.ts` cubre con `page.route` las formas reales: generación con detalle terminal,
+tema obligatorio e instrucciones/objetivo/indicador opcionales omitidos, objetivo e indicador
+enviados cuando se completan, `422` por objetivo demasiado largo mostrado como error de campo,
+explicación de `provider_disabled`, fallo por `timeout`, aceptación de un candidato con `payload`
+editado y `subject_id` superior, aceptación sin cambios sin `payload` más rechazo con motivo,
+sugerencia por encima del máximo rechazada por el servidor sin estado aprobado, tabla de sugerencia
+exitosa, gating de curaduría, aprobación e importación con atribución derivada, copia de `alt_text`
+como metadato y creación de un borrador plano. No prueba el proveedor real, las cuotas, la base de
+datos ni las cookies.
