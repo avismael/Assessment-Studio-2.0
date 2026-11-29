@@ -20,6 +20,19 @@ class Subscriber:
     queue: asyncio.Queue = field(default_factory=asyncio.Queue)
 
 
+def _deliver(queue: asyncio.Queue, frame: dict) -> None:
+    """Queue a frame from the event loop, tolerating a closing consumer.
+
+    The callback runs inside the subscriber loop, so a socket that closed
+    between scheduling and delivery must not raise into the loop.
+    """
+
+    try:
+        queue.put_nowait(frame)
+    except (RuntimeError, asyncio.QueueFull):
+        return
+
+
 class Hub:
     def __init__(self) -> None:
         self._lock = threading.Lock()
@@ -43,10 +56,10 @@ class Hub:
             group = tuple(self._subscribers.get(assignment_id, ()))
         for subscriber in group:
             loop = subscriber.loop
-            if loop is None or not loop.is_running():
+            if loop is None or not loop.is_running() or loop.is_closed():
                 continue
             try:
-                loop.call_soon_threadsafe(subscriber.queue.put_nowait, frame)
+                loop.call_soon_threadsafe(_deliver, subscriber.queue, frame)
             except RuntimeError:
                 # The socket closed between the snapshot and this emit.
                 continue
