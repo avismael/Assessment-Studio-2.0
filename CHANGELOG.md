@@ -26,6 +26,10 @@
 - F2: contraste de etiquetas de formulario corregido a WCAG 2.2 AA y barrido axe del portal estudiantil en ambos temas.
 - F2: semilla sintética con ocho preguntas, evaluación publicada, asignación `F2DEMO26` con PIN por estudiante y un intento entregado listo para calificar; **273 pruebas backend** y **64 Playwright** en Chromium y Firefox, más un recorrido real en navegador contra una base nueva.
 - F2 completada: verificación posterior al merge sobre `main` con **273 pruebas backend** y **64 Playwright**; merge local `d3ff406`. `main` se publicó en `origin` (`95381b0`) y la CI hospedada quedó verde (run 46204188355).
+- F3: soporte en vivo con WebSocket por asignación, snapshot REST, eventos técnicos deduplicados, incidencias lógicas, mensajes con acuse y comandos auditados con motivo e idempotencia.
+- F3: pausa y reanudación con plazo del servidor, extensión autorizada, nuevo intento y reemplazo de ítem sólo antes de responder; auditoría append-only por comando.
+- F3: portal estudiantil con preflight de capacidades sin cámara, emisión de eventos, aviso de pausa sin perder respuestas y bandeja de mensajes.
+- F3 completada: **316 pruebas backend** y **98 Playwright** en Chromium y Firefox, verificación independiente con un blocker corregido y merge local `ec26ff6`.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
