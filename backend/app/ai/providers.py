@@ -177,9 +177,26 @@ class SyntheticProvider:
         }
 
 
+ADAPTERS: dict[str, type] = {
+    "disabled": DisabledProvider,
+    "synthetic": SyntheticProvider,
+}
+
+
+def build(name: str) -> AIProvider:
+    """Build a known adapter by name. Unknown names fail closed as disabled."""
+    return ADAPTERS.get(name, DisabledProvider)()
+
+
+def adapter_name(adapter: Any) -> str | None:
+    """Return the registry name of a deployed adapter, if it is a known one."""
+    for name, adapter_type in ADAPTERS.items():
+        if isinstance(adapter, adapter_type):
+            return name
+    return None
+
+
 def provider_from_env() -> AIProvider:
     """Select the adapter by name. Unknown names fail closed as disabled."""
     name = (environ.get("AI_PROVIDER") or "disabled").strip().lower()
-    if name == "synthetic":
-        return SyntheticProvider()
-    return DisabledProvider()
+    return build(name)

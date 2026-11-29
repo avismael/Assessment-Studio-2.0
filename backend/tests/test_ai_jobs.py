@@ -151,6 +151,10 @@ def jobs_path(tenant_id) -> str:
     return f"{API}/tenants/{tenant_id}/ai/jobs"
 
 
+def settings_path(tenant_id) -> str:
+    return f"{API}/tenants/{tenant_id}/ai/settings"
+
+
 def generation(count: int = 2, **overrides) -> dict:
     return {
         "kind": "generate_items",
@@ -691,6 +695,151 @@ def test_cross_tenant_roles_and_csrf_boundaries(scenario) -> None:
 
     with engine.connect() as conn:
         assert conn.execute(text("SELECT count(*) FROM ai_jobs")).scalar_one() == 1
+
+
+def test_tenant_disabled_override_beats_a_synthetic_deployment(scenario) -> None:
+    app, ids, emails, engine = scenario
+    app.state.ai_daily_job_quota = 20
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin_csrf = login(admin, emails["admin"], ids["north"])
+        teacher_csrf = login(teacher, emails["teacher"], ids["north"])
+        written = admin.put(
+            settings_path(ids["north"]),
+            json={"provider": "disabled", "daily_job_quota": 5},
+            headers=headers(admin_csrf),
+        )
+        assert written.status_code == 200, written.text
+        assert written.json()["effective_provider"] == "disabled"
+        assert written.json()["deployment_provider"] == "synthetic"
+
+        created = teacher.post(
+            jobs_path(ids["north"]), json=generation(1), headers=headers(teacher_csrf)
+        )
+        assert created.status_code == 202, created.text
+        assert created.json()["status"] == "failed"
+        detail = teacher.get(f"{jobs_path(ids['north'])}/{created.json()['id']}").json()
+        assert detail["error_code"] == "provider_disabled"
+        assert detail["result"] is None
+        assert (
+            teacher.get(
+                f"{jobs_path(ids['north'])}/{created.json()['id']}/candidates"
+            ).json()
+            == []
+        )
+
+    with engine.connect() as conn:
+        assert (
+            conn.execute(text("SELECT count(*) FROM ai_candidates")).scalar_one() == 0
+        )
+
+
+def test_tenant_quota_zero_blocks_every_job_with_429(scenario) -> None:
+    app, ids, emails, engine = scenario
+    app.state.ai_daily_job_quota = 20
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin_csrf = login(admin, emails["admin"], ids["north"])
+        teacher_csrf = login(teacher, emails["teacher"], ids["north"])
+        written = admin.put(
+            settings_path(ids["north"]),
+            json={"provider": "inherit", "daily_job_quota": 0},
+            headers=headers(admin_csrf),
+        )
+        assert written.status_code == 200, written.text
+        assert written.json()["effective_quota"] == 0
+
+        blocked = teacher.post(
+            jobs_path(ids["north"]), json=generation(1), headers=headers(teacher_csrf)
+        )
+        assert blocked.status_code == 429, blocked.text
+        assert blocked.json()["code"] == "ai_quota_exceeded"
+        retry = int(blocked.headers["Retry-After"])
+        assert 0 < retry <= 86400
+
+        used = admin.get(settings_path(ids["north"])).json()
+        assert used["used_today"] == 0
+        assert used["limit_reached"] is True
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM ai_jobs")).scalar_one() == 0
+        assert (
+            conn.execute(text("SELECT count(*) FROM ai_quota_usage")).scalar_one() == 0
+        )
+
+
+def test_tenant_quota_override_replaces_the_deployment_quota(scenario) -> None:
+    app, ids, emails, engine = scenario
+    app.state.ai_daily_job_quota = 0
+    app.state.ai_provider = SyntheticProvider()
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin_csrf = login(admin, emails["admin"], ids["north"])
+        teacher_csrf = login(teacher, emails["teacher"], ids["north"])
+        written = admin.put(
+            settings_path(ids["north"]),
+            json={"provider": "inherit", "daily_job_quota": 2},
+            headers=headers(admin_csrf),
+        )
+        assert written.status_code == 200, written.text
+        assert written.json()["deployment_quota"] == 0
+
+        for _ in range(2):
+            created = teacher.post(
+                jobs_path(ids["north"]),
+                json=generation(1),
+                headers=headers(teacher_csrf),
+            )
+            assert created.status_code == 202, created.text
+            assert created.json()["status"] == "succeeded"
+
+        blocked = teacher.post(
+            jobs_path(ids["north"]), json=generation(1), headers=headers(teacher_csrf)
+        )
+        assert blocked.status_code == 429, blocked.text
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM ai_jobs")).scalar_one() == 2
+        assert (
+            conn.execute(
+                text("SELECT jobs FROM ai_quota_usage WHERE tenant_id = :tenant"),
+                {"tenant": ids["north"]},
+            ).scalar_one()
+            == 2
+        )
+
+
+def test_inherited_settings_follow_the_deployment(scenario) -> None:
+    app, ids, emails, engine = scenario
+    app.state.ai_provider = DisabledProvider()
+    app.state.ai_daily_job_quota = 1
+    with ExitStack() as stack:
+        admin = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        admin_csrf = login(admin, emails["admin"], ids["north"])
+        teacher_csrf = login(teacher, emails["teacher"], ids["north"])
+
+        inherited = admin.get(settings_path(ids["north"])).json()
+        assert inherited["provider"] == "inherit"
+        assert inherited["effective_provider"] == "disabled"
+        assert inherited["effective_quota"] == 1
+
+        created = teacher.post(
+            jobs_path(ids["north"]), json=generation(1), headers=headers(teacher_csrf)
+        )
+        assert created.status_code == 202, created.text
+        detail = teacher.get(f"{jobs_path(ids['north'])}/{created.json()['id']}").json()
+        assert detail["error_code"] == "provider_disabled"
+
+        blocked = teacher.post(
+            jobs_path(ids["north"]), json=generation(1), headers=headers(teacher_csrf)
+        )
+        assert blocked.status_code == 429, blocked.text
+        assert admin.get(settings_path(ids["north"])).json()["limit_reached"] is True
+        assert admin_csrf
 
 
 def test_job_list_is_newest_first_and_filters_by_kind_and_status(scenario) -> None:

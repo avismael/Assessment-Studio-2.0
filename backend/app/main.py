@@ -105,6 +105,7 @@ def create_app(
     )
     app.state.classroom_jobs = PreviewStore()
     app.state.ai_provider = provider_from_env()
+    app.state.ai_providers = {}
     app.state.ai_timeout_seconds = configured_timeout()
     app.state.ai_daily_job_quota = configured_quota()
     app.include_router(health_router)
