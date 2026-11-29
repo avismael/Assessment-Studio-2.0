@@ -14,12 +14,12 @@ F3 agrega supervisión proporcional: estado en vivo, incidencias técnicas dedup
 ## Incidencias lógicas
 
 - `attempt_events` guarda eventos técnicos crudos con `event_uuid` único por intento; un reenvío devuelve `duplicate` y no escribe nada.
-- `incidents` agrega por `(intento, tipo)` con `occurrences`, primera y última ocurrencia, y una sola incidencia abierta por tipo. La deduplicación es idempotente a nivel de base.
+- `incidents` agrega por `(intento, tipo)` con `occurrences`, primera y última ocurrencia, y una sola incidencia abierta por tipo. La deduplicación es idempotente a nivel de base y `first_occurred_at` es siempre la ocurrencia más temprana, aunque los eventos lleguen desordenados.
 - Las incidencias son informativas: no bloquean, no pausan, no califican y no sancionan. La resolución es explícita, con actor y nota.
 
 ## Comandos
 
-`pause`, `resume`, `message`, `extend`, `new_attempt` y `replace_item`, todos con motivo obligatorio, `Idempotency-Key`, permiso verificado por recurso y evento de auditoría con actor, móvil y resultado. `pause`/`resume` desplazan el plazo del servidor por el tiempo pausado sin perder respuestas. `replace_item` sólo se permite cuando el ítem aún no tiene respuesta y registra equivalencia y motivo; nunca se dispara por cámara ni por una señal automática.
+`pause`, `resume`, `message`, `extend`, `new_attempt` y `replace_item`, todos con motivo obligatorio, `Idempotency-Key`, permiso verificado por recurso y evento de auditoría con actor, móvil y resultado. `pause`/`resume` desplazan el plazo del servidor por el tiempo pausado sin perder respuestas; entregar durante una pausa cierra la pausa y acumula el tiempo pausado, y `resume` solo se acepta sobre un intento activo. `replace_item` sólo se permite cuando el ítem aún no tiene respuesta y registra equivalencia y motivo; nunca se dispara por cámara ni por una señal automática.
 
 ## Permisos
 
