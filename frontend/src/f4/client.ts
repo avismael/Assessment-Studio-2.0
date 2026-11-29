@@ -209,7 +209,28 @@ export interface LibraryImport {
   created_at: string;
 }
 
-type HttpMethod = "GET" | "POST" | "PATCH";
+/** Tenant preference: `inherit` means "use the deployment default". */
+export type AiSettingsProvider = "inherit" | "disabled" | "synthetic";
+
+/** `ai_settings_view` from `backend/app/ai/api.py`; never carries a secret. */
+export interface AiSettings {
+  provider: AiSettingsProvider;
+  effective_provider: string;
+  deployment_provider: string;
+  daily_job_quota: number | null;
+  effective_quota: number;
+  deployment_quota: number;
+  used_today: number;
+  limit_reached: boolean;
+  timeout_seconds: number;
+}
+
+export interface AiSettingsInput {
+  provider: AiSettingsProvider;
+  daily_job_quota: number | null;
+}
+
+type HttpMethod = "GET" | "POST" | "PATCH" | "PUT";
 
 interface RequestOptions {
   method?: HttpMethod;
@@ -373,6 +394,23 @@ export function candidateContent(payload: Record<string, unknown>): Record<strin
     if (payload[key] !== undefined) content[key] = payload[key];
   }
   return content;
+}
+
+/** Reads the tenant AI preferences plus the resolved values and today's usage. */
+export function getAiSettings(tenantId: string): Promise<AiSettings> {
+  return request<AiSettings>(`${tenantPath(tenantId)}/ai/settings`);
+}
+
+/** Changes only the two preferences; API keys never travel through this call. */
+export function updateAiSettings(
+  tenantId: string,
+  input: AiSettingsInput,
+): Promise<AiSettings> {
+  return request<AiSettings>(`${tenantPath(tenantId)}/ai/settings`, {
+    method: "PUT",
+    json: input,
+    csrf: true,
+  });
 }
 
 export function createJob(tenantId: string, input: CreateJobInput): Promise<AiJob> {

@@ -13,11 +13,23 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 BASE = "0014_hybrid"
-HEAD = "0015_analytics"
+
+
+def current_head() -> str:
+    """Derive the Alembic head so later phases keep this probe valid."""
+
+    config = Config(str(Path(__file__).resolve().parents[1] / "alembic.ini"))
+    heads = ScriptDirectory.from_config(config).get_heads()
+    assert len(heads) == 1, heads
+    return heads[0]
+
+
+HEAD = current_head()
 
 
 def schema_engine(prefix):
@@ -124,10 +136,10 @@ def test_upgrade_preserves_0014_data_and_reverts_cleanly():
             "gradebook_entries",
             "review_drafts",
         } <= after_tables
+        # Later phases add their own tables; this probe only owns its three.
         assert (
             before_tables | {"grading_policies", "gradebook_entries", "review_drafts"}
-            == after_tables
-        )
+        ) <= after_tables
         assert digest(engine, queries) == before
 
         downgrade(engine, BASE)

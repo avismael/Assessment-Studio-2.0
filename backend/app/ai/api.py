@@ -12,7 +12,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.exc import IntegrityError
 
 from app.academics import store as academics_store
-from app.ai import domain, store
+from app.ai import domain, settings, store
 from app.ai.providers import ProviderDisabled
 from app.auth.api import (
     StaffHTTPError,
@@ -28,6 +28,7 @@ from app.questions import store as questions_store
 
 JOB_READ_ROLES = frozenset({"teacher", "admin", "director"})
 SUMMARY_ROLES = frozenset({"admin", "director"})
+ADMIN_ROLES = frozenset({"admin"})
 MAX_LIMIT = 50
 
 
@@ -56,6 +57,13 @@ class PatchInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     payload: dict[str, Any]
+
+
+class SettingsInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    provider: Annotated[str, Field(min_length=1, max_length=16)]
+    daily_job_quota: int | None = None
 
 
 router = APIRouter(
@@ -100,6 +108,48 @@ def teacher_writer(
     if "teacher" not in staff.roles:
         raise forbidden()
     return staff
+
+
+def admin_writer(
+    request: Request, context: tuple[Staff, str], tenant_id: UUID
+) -> Staff:
+    staff = scoped_staff(tenant_id, context[0])
+    require_origin(request)
+    require_csrf(request, context[1])
+    if not ADMIN_ROLES.intersection(staff.roles):
+        raise forbidden()
+    return staff
+
+
+def admin_reader(tenant_id: UUID, staff: Staff) -> Staff:
+    staff = scoped_staff(tenant_id, staff)
+    if not ADMIN_ROLES.intersection(staff.roles):
+        raise forbidden()
+    return staff
+
+
+def invalid_settings(message: str) -> StaffHTTPError:
+    return StaffHTTPError(422, "invalid_request", message)
+
+
+def settings_view(state: Any, choice: store.TenantSettings | None, used: int) -> dict:
+    """Describe the tenant choice, the deployment defaults and the usage."""
+    provider = choice.provider if choice else None
+    quota = choice.daily_job_quota if choice else None
+    chosen = settings.Choice(provider=provider, daily_job_quota=quota)
+    effective_provider = settings.effective_provider(chosen, state)
+    effective_quota = settings.effective_quota(chosen, state)
+    return {
+        "provider": provider or settings.INHERIT,
+        "effective_provider": effective_provider,
+        "deployment_provider": settings.deployment_provider_name(state),
+        "daily_job_quota": quota,
+        "effective_quota": effective_quota,
+        "deployment_quota": settings.deployment_quota(state),
+        "used_today": used,
+        "limit_reached": used >= effective_quota,
+        "timeout_seconds": float(state.ai_timeout_seconds),
+    }
 
 
 def _summary(staff: Staff) -> bool:
@@ -150,9 +200,11 @@ def _call_provider(
         executor.shutdown(wait=False, cancel_futures=True)
 
 
-def _execute_job(request: Request, staff: Staff, job: store.Job) -> None:
+def _execute_job(
+    request: Request, staff: Staff, job: store.Job, choice: settings.Choice
+) -> None:
     started = monotonic()
-    provider = request.app.state.ai_provider
+    provider = settings.resolve_provider(request.app.state, choice)
     timeout = float(request.app.state.ai_timeout_seconds)
     payloads: list[dict[str, Any]] = []
     result: dict[str, Any] | None = None
@@ -274,8 +326,16 @@ def create_job(
             conn, staff.tenant_id, UUID(subject_id)
         ):
             raise subject_not_found()
-        retry = store.consume_quota(
-            conn, staff.tenant_id, int(request.app.state.ai_daily_job_quota)
+        stored = store.ai_settings(conn, staff.tenant_id)
+        choice = settings.Choice(
+            provider=stored.provider if stored else None,
+            daily_job_quota=stored.daily_job_quota if stored else None,
+        )
+        effective_quota = settings.effective_quota(choice, request.app.state)
+        retry = (
+            store.consume_quota(conn, staff.tenant_id, effective_quota)
+            if effective_quota > 0
+            else store.next_quota_reset(conn)
         )
         if retry is not None:
             raise StaffHTTPError(
@@ -289,7 +349,7 @@ def create_job(
         )
     with auth_engine(request).begin() as conn:
         store.mark_running(conn, staff.tenant_id, job.id)
-    _execute_job(request, staff, job)
+    _execute_job(request, staff, job, choice)
     with auth_engine(request).connect() as conn:
         finished = store.job(conn, staff.tenant_id, job.id) or job
     return {
@@ -523,3 +583,57 @@ def edit_candidate(
         if updated is None:
             raise decided_already()
     return candidate_view(updated, include_answer_key=True)
+
+
+@router.get("/ai/settings")
+def read_ai_settings(
+    tenant_id: UUID,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> dict[str, Any]:
+    staff = admin_reader(tenant_id, context[0])
+    with auth_engine(request).connect() as conn:
+        stored = store.ai_settings(conn, staff.tenant_id)
+        used = store.used_today(conn, staff.tenant_id)
+    return settings_view(request.app.state, stored, used)
+
+
+@router.put("/ai/settings")
+def write_ai_settings(
+    tenant_id: UUID,
+    data: SettingsInput,
+    request: Request,
+    context: Annotated[tuple[Staff, str], Depends(permission_context)],
+) -> dict[str, Any]:
+    staff = admin_writer(request, context, tenant_id)
+    try:
+        provider = settings.normalize_provider(data.provider)
+        quota = settings.normalize_quota(data.daily_job_quota)
+    except settings.InvalidSettings as error:
+        raise invalid_settings(str(error)) from None
+    choice = settings.Choice(provider=provider, daily_job_quota=quota)
+    correlation = uuid4()
+    with auth_engine(request).begin() as conn:
+        saved = store.save_ai_settings(
+            conn, staff.tenant_id, provider, quota, staff.user_id
+        )
+        used = store.used_today(conn, staff.tenant_id)
+        insert_audit_event(
+            conn,
+            staff.tenant_id,
+            staff.user_id,
+            "ai.settings",
+            "ai_settings",
+            staff.tenant_id,
+            "success",
+            correlation,
+            {
+                "provider": provider or settings.INHERIT,
+                "daily_job_quota": quota,
+                "effective_provider": settings.effective_provider(
+                    choice, request.app.state
+                ),
+                "effective_quota": settings.effective_quota(choice, request.app.state),
+            },
+        )
+    return settings_view(request.app.state, saved, used)

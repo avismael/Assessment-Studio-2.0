@@ -601,13 +601,41 @@ devuelven ni registran. Variables de entorno:
 
 | Variable | Valor por defecto | Efecto |
 |---|---|---|
-| `AI_PROVIDER` | `disabled` | `disabled` falla con `provider_disabled`; `synthetic` genera salida local; cualquier otro valor se trata como deshabilitado. |
+| `AI_PROVIDER` | `disabled` | Proveedor del despliegue; cada institución puede heredarlo o elegir otro. `disabled` falla con `provider_disabled`; `synthetic` genera salida local; cualquier otro valor se trata como deshabilitado. |
 | `AI_JOB_TIMEOUT_SECONDS` | `5` | Presupuesto de reloj para el proveedor; al excederse el job falla con `timeout`. |
-| `AI_DAILY_JOB_QUOTA` | `50` | Jobs por institución y día UTC; al agotarse responde `429 ai_quota_exceeded` con `Retry-After`. |
+| `AI_DAILY_JOB_QUOTA` | `50` | Cupo diario del despliegue por institución y día UTC; una institución puede heredarlo o fijar el suyo. Al agotarse responde `429 ai_quota_exceeded` con `Retry-After`. |
 
 El trabajo se ejecuta dentro de la petición y siempre persiste
 `queued → running → succeeded|failed|cancelled`, con intentos, latencia y un
 resumen saneado de la solicitud. La cola real con worker llega en F7.
+
+### Configuración por institución
+
+La revisión `0016_ai_settings` añade `ai_settings`, con dos preferencias por
+institución: el proveedor (`disabled` o `synthetic`; `null` hereda) y el cupo
+diario (`null` hereda, rango 0–10000). La tabla no tiene columnas para claves,
+tokens, modelos ni prompts. Habilitar un proveedor con credenciales reales
+sigue siendo un paso de operación en el backend con su propia autorización; la
+pantalla lo explica pero no lo pide.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /ai/settings` | Administración. Devuelve la elección, el valor del despliegue, el efectivo, el uso de hoy en UTC, si se alcanzó el límite y el timeout. |
+| `PUT /ai/settings` | Administración; `Origin` y CSRF. Cuerpo `{"provider": "inherit"\|"disabled"\|"synthetic", "daily_job_quota": 0..10000\|null}`. Registra la auditoría `ai.settings` con el actor y los valores nuevos. |
+
+`GET` y `PUT` devuelven la misma forma después de guardar: `provider`,
+`effective_provider`, `deployment_provider`, `daily_job_quota`,
+`effective_quota`, `deployment_quota`, `used_today`, `limit_reached` y
+`timeout_seconds`. Nunca incluye claves, tokens, nombres de modelo ni prompts.
+
+Precedencia: el proveedor efectivo es el de la institución cuando está fijado y
+si no `AI_PROVIDER`; `disabled` siempre gana sobre un despliegue `synthetic`.
+El cupo efectivo es el de la institución cuando está fijado y si no
+`AI_DAILY_JOB_QUOTA`; un cupo de 0 bloquea todos los jobs con
+`429 ai_quota_exceeded` sin consumir cuota. Cada job usa el adaptador de su
+institución, cacheado por nombre en el proceso. Otros roles reciben
+`403 permission_denied`, otra institución `404 tenant_not_found` y un valor
+inválido `422 invalid_request` sin escribir ni auditar nada.
 
 ### Jobs
 

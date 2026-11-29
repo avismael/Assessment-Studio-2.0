@@ -43,6 +43,19 @@ class Candidate:
     created_at: datetime
 
 
+@dataclass(frozen=True)
+class TenantSettings:
+    """The stored per-tenant AI preferences; ``None`` means inherit."""
+
+    provider: str | None
+    daily_job_quota: int | None
+    updated_by: UUID
+    updated_at: datetime
+
+
+_SETTINGS_COLUMNS = "provider, daily_job_quota, updated_by, updated_at"
+
+
 _JOB_COLUMNS = """
     id, kind, status, actor_user_id, request, result, error_code, attempts,
     latency_ms, correlation_id, created_at, started_at, finished_at
@@ -87,6 +100,73 @@ def _candidate(row) -> Candidate:
         rationale=row[10],
         created_at=row[11],
     )
+
+
+def _settings(row) -> TenantSettings:
+    return TenantSettings(
+        provider=row[0],
+        daily_job_quota=row[1],
+        updated_by=row[2],
+        updated_at=row[3],
+    )
+
+
+def ai_settings(conn: Connection, tenant_id: UUID) -> TenantSettings | None:
+    """Return the tenant's stored preferences, or ``None`` when it inherits."""
+    row = conn.execute(
+        text(f"""
+            SELECT {_SETTINGS_COLUMNS}
+            FROM ai_settings
+            WHERE tenant_id = :tenant
+        """),
+        {"tenant": tenant_id},
+    ).one_or_none()
+    return _settings(row) if row else None
+
+
+def save_ai_settings(
+    conn: Connection,
+    tenant_id: UUID,
+    provider: str | None,
+    daily_job_quota: int | None,
+    updated_by: UUID,
+) -> TenantSettings:
+    """Insert or replace the tenant's preferences and record who changed them."""
+    row = conn.execute(
+        text(f"""
+            INSERT INTO ai_settings AS settings
+                (tenant_id, provider, daily_job_quota, updated_by)
+            VALUES
+                (:tenant, :provider, :quota, :actor)
+            ON CONFLICT ON CONSTRAINT pk_ai_settings DO UPDATE
+            SET provider = EXCLUDED.provider,
+                daily_job_quota = EXCLUDED.daily_job_quota,
+                updated_by = EXCLUDED.updated_by,
+                updated_at = now()
+            RETURNING {_SETTINGS_COLUMNS}
+        """),
+        {
+            "tenant": tenant_id,
+            "provider": provider,
+            "quota": daily_job_quota,
+            "actor": updated_by,
+        },
+    ).one()
+    return _settings(row)
+
+
+def used_today(conn: Connection, tenant_id: UUID) -> int:
+    """Jobs already reserved for the tenant in the current UTC day."""
+    jobs = conn.scalar(
+        text("""
+            SELECT jobs
+            FROM ai_quota_usage
+            WHERE tenant_id = :tenant
+              AND day = (now() AT TIME ZONE 'utc')::date
+        """),
+        {"tenant": tenant_id},
+    )
+    return int(jobs or 0)
 
 
 def create_job(
@@ -252,21 +332,8 @@ def cancel_job(conn: Connection, tenant_id: UUID, job_id: UUID) -> bool:
     )
 
 
-def consume_quota(conn: Connection, tenant_id: UUID, limit: int) -> int | None:
-    """Reserve one job for the tenant's UTC day; return retry seconds when full."""
-    row = conn.execute(
-        text("""
-            INSERT INTO ai_quota_usage AS usage (tenant_id, day, jobs)
-            VALUES (:tenant, (now() AT TIME ZONE 'utc')::date, 1)
-            ON CONFLICT ON CONSTRAINT pk_ai_quota_usage DO UPDATE
-            SET jobs = usage.jobs + 1
-            WHERE usage.jobs < :limit
-            RETURNING jobs
-        """),
-        {"tenant": tenant_id, "limit": limit},
-    ).one_or_none()
-    if row is not None:
-        return None
+def next_quota_reset(conn: Connection) -> int:
+    """Seconds until the tenant's UTC quota day resets."""
     return int(
         conn.scalar(
             text("""
@@ -285,6 +352,24 @@ def consume_quota(conn: Connection, tenant_id: UUID, limit: int) -> int | None:
             """)
         )
     )
+
+
+def consume_quota(conn: Connection, tenant_id: UUID, limit: int) -> int | None:
+    """Reserve one job for the tenant's UTC day; return retry seconds when full."""
+    row = conn.execute(
+        text("""
+            INSERT INTO ai_quota_usage AS usage (tenant_id, day, jobs)
+            VALUES (:tenant, (now() AT TIME ZONE 'utc')::date, 1)
+            ON CONFLICT ON CONSTRAINT pk_ai_quota_usage DO UPDATE
+            SET jobs = usage.jobs + 1
+            WHERE usage.jobs < :limit
+            RETURNING jobs
+        """),
+        {"tenant": tenant_id, "limit": limit},
+    ).one_or_none()
+    if row is not None:
+        return None
+    return next_quota_reset(conn)
 
 
 def insert_candidates(

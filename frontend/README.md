@@ -320,9 +320,10 @@ instala los binarios que falten.
 
 ## Asistente de IA y biblioteca curada F4
 
-`/app/f4` muestra cuatro pestañas dentro de la sesión de personal: **Generar ítems**, **Revisar
-candidatos**, **Sugerir puntuación** y **Biblioteca curada**. El shell ya la conecta con
-`AiWorkspace` de `src/f4/AiWorkspace.tsx`; la ruta no existe fuera de una sesión autenticada.
+`/app/f4` muestra cuatro pestañas para el personal — **Generar ítems**, **Revisar candidatos**,
+**Sugerir puntuación** y **Biblioteca curada** — y una quinta, **Configuración**, solo para el rol
+`admin`. El shell ya la conecta con `AiWorkspace` de `src/f4/AiWorkspace.tsx`; la ruta no existe
+fuera de una sesión autenticada y la pestaña de configuración no se renderiza para otros roles.
 
 1. **Proveedor deshabilitado por defecto.** El backend ejecuta el trabajo en la petición y el `202`
    trae el estado final (`succeeded` o `failed`) sin `error_code` ni `result`; el cliente lee el
@@ -360,6 +361,19 @@ candidatos**, **Sugerir puntuación** y **Biblioteca curada**. El shell ya la co
    el límite de etiquetas lo permite. Solo docencia crea e importa. `alt_text` es un metadato de
    accesibilidad: las imágenes y su carga llegarán con la fase de almacenamiento, así que el
    formulario no insinúa una carga de archivos que todavía no existe.
+5. **Configuración por institución (solo administración).** La pestaña **Configuración** lee
+   `GET /tenants/{tid}/ai/settings` y escribe `PUT` con `{provider, daily_job_quota}`; ninguno de
+   los dos lleva claves ni tokens. Muestra el proveedor efectivo y su origen («Institución» cuando
+   la institución eligió, «Entorno del despliegue» cuando hereda), el valor predeterminado del
+   despliegue y el tiempo máximo por trabajo en segundos. El proveedor se elige entre «Heredar del
+   entorno», «Deshabilitado» y «Sintético (sin red)»; el cupo diario se hereda o se fija con un
+   número entero entre 0 y 10000, con el uso de hoy (`used_today` de `effective_quota`), la
+   advertencia `limit_reached` y la nota de que un cupo de 0 bloquea todos los trabajos. Guardar usa
+   el flujo CSRF autenticado, muestra la respuesta del servidor y refresca la configuración con una
+   lectura nueva; un `403 permission_denied` y un `422` se explican con un mensaje propio. La copia
+   aclara que un proveedor real con credenciales es un paso de operación en el backend, que la
+   pantalla nunca pide ni guarda claves de API y que deshabilitar la IA no impide rendir, entregar
+   ni calificar: el camino manual siempre existe.
 
 Todas las pestañas repiten el mismo límite: proveedor deshabilitado por defecto, solo datos
 sintéticos y la IA nunca decide la nota final. El token CSRF vive solo en memoria; ninguna clave de
@@ -367,8 +381,10 @@ respuestas, PIN o token se guarda en `localStorage`, `sessionStorage` o IndexedD
 `answer_key` para quien no es autor ni curaduría y para el resumen de administración/dirección.
 
 Campos reales consumidos: `job_view` (incluido `request` para el docente autor), `candidate_view`
-(incluidos `rationale`, `decided_by`, `decided_at`, `question_id`, `question_version_id`) e
-`item_view`/`question_view` del banco. La solicitud de generación usa `topic`, `instructions`,
+(incluidos `rationale`, `decided_by`, `decided_at`, `question_id`, `question_version_id`),
+`item_view`/`question_view` del banco y `ai_settings_view` (`provider`, `effective_provider`,
+`deployment_provider`, `daily_job_quota`, `effective_quota`, `deployment_quota`, `used_today`,
+`limit_reached`, `timeout_seconds`). La solicitud de generación usa `topic`, `instructions`,
 `objective`, `indicator`, `subject_id`, `subject`, `bloom`, `difficulty`, `count`, `types`,
 `language` y `points`; `objective` e `indicator` solo se envían si no están vacíos. El backend no
 expone un título ni una atribución de biblioteca: la UI los deriva del enunciado, `source` y el id,
@@ -383,6 +399,13 @@ sugerencia por encima del máximo rechazada por el servidor sin estado aprobado,
 exitosa, gating de curaduría, aprobación e importación con atribución derivada, copia de `alt_text`
 como metadato y creación de un borrador plano. No prueba el proveedor real, las cuotas, la base de
 datos ni las cookies.
+
+`tests/f4-ai-settings.spec.ts` cubre con `page.route` la pestaña de configuración: la administración
+ve la pestaña con el proveedor efectivo, su origen, el valor del despliegue, el tiempo máximo y el
+uso de hoy; elegir «Deshabilitado» guarda con el token CSRF, muestra el nuevo proveedor efectivo y
+refresca; un cupo propio de 12 guarda y actualiza la línea de uso; `limit_reached` muestra la
+advertencia; docencia no ve la pestaña; un `403` y un `422` muestran mensajes propios. No prueba la
+auditoría real, el aislamiento entre instituciones ni las cookies.
 
 ## Papel, versiones y digitación F5
 

@@ -1,6 +1,6 @@
 /**
- * F4 workspace: AI adapters, candidate review, rubric suggestions and the
- * curated library.
+ * F4 workspace: AI adapters, candidate review, rubric suggestions, the curated
+ * library and the administration-only tenant AI settings tab.
  *
  * Mounted by the app shell at `/app/f4` inside an authenticated staff session.
  * The synthetic warning is part of the header so every tab states the same
@@ -19,15 +19,24 @@ import { CandidatesPanel } from "./CandidatesPanel";
 import { GenerationPanel } from "./GenerationPanel";
 import { LibraryPanel } from "./LibraryPanel";
 import { RubricPanel } from "./RubricPanel";
+import { SettingsPanel } from "./SettingsPanel";
 import { AiAlert, LoadingBlock } from "./shared";
 
-type TabId = "generate" | "candidates" | "rubric" | "library";
+type TabId = "generate" | "candidates" | "rubric" | "library" | "settings";
 
-const TABS: ReadonlyArray<{ id: TabId; label: string }> = [
+interface Tab {
+  id: TabId;
+  label: string;
+  /** The configuration tab is administration-only; the rest stay unchanged. */
+  adminOnly?: boolean;
+}
+
+const TABS: ReadonlyArray<Tab> = [
   { id: "generate", label: "Generar ítems" },
   { id: "candidates", label: "Revisar candidatos" },
   { id: "rubric", label: "Sugerir puntuación" },
   { id: "library", label: "Biblioteca curada" },
+  { id: "settings", label: "Configuración", adminOnly: true },
 ];
 
 export function AiWorkspace({ session }: { session: Session }) {
@@ -37,6 +46,9 @@ export function AiWorkspace({ session }: { session: Session }) {
   const [bootAttempt, setBootAttempt] = useState(0);
   const [activeTab, setActiveTab] = useState<TabId>("generate");
   const [focusJobId, setFocusJobId] = useState<string | null>(null);
+
+  const isAdmin = session.roles.includes("admin");
+  const tabs = TABS.filter((tab) => !tab.adminOnly || isAdmin);
 
   useEffect(() => {
     let active = true;
@@ -64,9 +76,9 @@ export function AiWorkspace({ session }: { session: Session }) {
     if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
     event.preventDefault();
     const step = event.key === "ArrowRight" ? 1 : -1;
-    const next = (index + step + TABS.length) % TABS.length;
-    setActiveTab(TABS[next].id);
-    document.getElementById(`ai-tab-${TABS[next].id}`)?.focus();
+    const next = (index + step + tabs.length) % tabs.length;
+    setActiveTab(tabs[next].id);
+    document.getElementById(`ai-tab-${tabs[next].id}`)?.focus();
   }
 
   function reviewJob(jobId: string) {
@@ -131,7 +143,7 @@ export function AiWorkspace({ session }: { session: Session }) {
             aria-label="Secciones del asistente"
             className="tabs tabs-border flex-wrap"
           >
-            {TABS.map((tab, index) => {
+            {tabs.map((tab, index) => {
               const selected = activeTab === tab.id;
               return (
                 <button
@@ -177,6 +189,9 @@ export function AiWorkspace({ session }: { session: Session }) {
             ) : null}
             {activeTab === "library" ? (
               <LibraryPanel session={session} subjects={subjects} />
+            ) : null}
+            {activeTab === "settings" && isAdmin ? (
+              <SettingsPanel tenantId={session.tenant_id} />
             ) : null}
           </div>
         </>
