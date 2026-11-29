@@ -81,8 +81,8 @@ export function Guide({ session }: { session: Session }) {
           <li>
             <p className="font-medium">Elegí la institución</p>
             <p className="text-sm leading-relaxed text-base-content/70">
-              El selector ofrece las instituciones del seed; también podés pegar otro UUID si tu
-              despliegue usa una institución distinta.
+              El selector ofrece las instituciones disponibles; también podés pegar el
+              identificador completo si tu despliegue usa una institución distinta.
             </p>
           </li>
           <li>

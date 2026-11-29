@@ -112,8 +112,8 @@ export function AiWorkspace({ session }: { session: Session }) {
               sugerencia de puntuación no son requisitos para rendir, entregar ni calificar.
             </p>
             <p>
-              <strong>No uses datos reales de estudiantes.</strong> Este espacio trabaja solo
-              con datos sintéticos.
+              <strong>No uses datos reales de estudiantes.</strong> Este espacio trabaja con
+              datos de ejemplo.
             </p>
             <p>
               <strong>La IA nunca decide la nota final.</strong> El docente revisa y registra la
