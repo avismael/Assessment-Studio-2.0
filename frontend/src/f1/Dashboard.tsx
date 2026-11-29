@@ -31,6 +31,45 @@ const invitationsTab = { id: "invitations", label: "Invitaciones" } as const;
 
 type TabId = (typeof baseTabs)[number]["id"] | "invitations";
 
+const WORKSPACES = [
+  {
+    to: "/app/f2",
+    name: "Evaluaciones",
+    description: "Preguntas, publicación versionada y asignaciones con PIN por estudiante.",
+    phase: "Fase 2",
+  },
+  {
+    to: "/app/f3",
+    name: "Soporte en vivo",
+    description: "Estado técnico, incidencias deduplicadas, mensajes y comandos auditados.",
+    phase: "Fase 3",
+  },
+  {
+    to: "/app/f4",
+    name: "Asistente de IA",
+    description: "Generación asistida con aprobación docente y biblioteca curada.",
+    phase: "Fase 4",
+  },
+  {
+    to: "/app/f5",
+    name: "Papel y QR",
+    description: "Versiones A/B, impresión con hoja de respuestas y digitación auditada.",
+    phase: "Fase 5",
+  },
+  {
+    to: "/app/f6",
+    name: "Libro y analítica",
+    description: "Notas por período, indicadores con guardas y material de repaso.",
+    phase: "Fase 6",
+  },
+  {
+    to: "/app/f7",
+    name: "Classroom y app instalable",
+    description: "Integración opcional deshabilitada por defecto y aplicación instalable.",
+    phase: "Fase 7",
+  },
+] as const;
+
 const roleBadges: Record<string, string> = {
   admin: "badge-primary",
   teacher: "badge-accent",
@@ -127,7 +166,7 @@ export function Dashboard({
               {canReadAllGroups(session.roles) ? " · vista de toda la institución" : ""}
             </p>
           </div>
-          <div className="flex flex-col items-start gap-3 sm:items-end">
+          <div className="flex flex-wrap items-center gap-3 sm:justify-end">
             <div className="flex flex-wrap gap-2" aria-label="Roles de la sesión">
               {session.roles.map((role) => (
                 <span key={role} className={`badge ${roleBadges[role] ?? "badge-neutral"}`}>
@@ -135,42 +174,6 @@ export function Dashboard({
                 </span>
               ))}
             </div>
-            <Link
-              to="/app/f2"
-              className="btn btn-primary min-h-11 motion-reduce:transition-none"
-            >
-              Espacio docente F2
-            </Link>
-            <Link
-              to="/app/f3"
-              className="btn btn-outline min-h-11 motion-reduce:transition-none"
-            >
-              Soporte en vivo F3
-            </Link>
-            <Link
-              to="/app/f4"
-              className="btn btn-outline min-h-11 motion-reduce:transition-none"
-            >
-              IA y biblioteca F4
-            </Link>
-            <Link
-              to="/app/f5"
-              className="btn btn-outline min-h-11 motion-reduce:transition-none"
-            >
-              Papel y QR F5
-            </Link>
-            <Link
-              to="/app/f6"
-              className="btn btn-outline min-h-11 motion-reduce:transition-none"
-            >
-              Libro y analítica F6
-            </Link>
-            <Link
-              to="/app/f7"
-              className="btn btn-outline min-h-11 motion-reduce:transition-none"
-            >
-              Classroom y PWA F7
-            </Link>
             <button
               type="button"
               onClick={onLogout}
@@ -188,6 +191,35 @@ export function Dashboard({
           <p>{SYNTHETIC_WARNING}</p>
         </div>
       </header>
+
+      <section aria-labelledby="workspaces-title" className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 id="workspaces-title" className="text-xl font-bold tracking-tight">
+            Espacios de trabajo
+          </h2>
+          <p className="text-sm text-base-content/70">
+            Seis espacios para preparar, aplicar y revisar.
+          </p>
+        </div>
+        <ul className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+          {WORKSPACES.map((workspace) => (
+            <li key={workspace.to}>
+              <Link
+                to={workspace.to}
+                className="card h-full border border-base-300 bg-base-100 transition-colors hover:border-primary focus-visible:border-primary motion-reduce:transition-none"
+              >
+                <div className="card-body gap-2">
+                  <h3 className="card-title text-lg">{workspace.name}</h3>
+                  <p className="text-sm leading-relaxed text-base-content/80">
+                    {workspace.description}
+                  </p>
+                  <p className="mt-auto pt-2 text-xs text-base-content/60">{workspace.phase}</p>
+                </div>
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </section>
 
       {loadError ? <ApiErrorAlert error={loadError} onRetry={reload} /> : null}
 
