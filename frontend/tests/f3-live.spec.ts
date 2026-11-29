@@ -484,6 +484,20 @@ test("a revoked socket shows the revocation message and stops reconnecting", asy
   expect(socket.sockets).toHaveLength(1);
 });
 
+test("a 4408 close means the staff session was revoked, not a timeout", async ({ page }) => {
+  await mockApi(page);
+  const socket = await mockSocket(page, initialSnapshot);
+  await enterPanel(page);
+  await waitForLiveSnapshot(page, socket);
+  socket.close(4408, "Session revoked");
+
+  await expect(
+    page.getByText("Tu acceso al panel en vivo fue revocado", { exact: false }),
+  ).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(socket.sockets).toHaveLength(1);
+});
+
 test("a pause command posts its motive with one Idempotency-Key reused on retry", async ({
   page,
 }) => {
@@ -532,6 +546,24 @@ test("a pause command posts its motive with one Idempotency-Key reused on retry"
   expect(commands[1].body).toEqual(commands[0].body);
   expect(commands[0].idempotencyKey).toMatch(/[!-~]{8,128}/);
   expect(commands[1].idempotencyKey).toBe(commands[0].idempotencyKey);
+});
+
+test("the message command uses the server's 500-character body limit", async ({ page }) => {
+  await mockApi(page);
+  const socket = await mockSocket(page, initialSnapshot);
+  await enterPanel(page);
+  await waitForLiveSnapshot(page, socket);
+
+  await page.getByRole("button", { name: "Ver línea de tiempo de Ana López" }).click();
+  const dialog = page.getByRole("dialog", { name: /Línea de tiempo/ });
+  await dialog
+    .getByRole("combobox", { name: "Tipo de comando", exact: true })
+    .selectOption("message");
+
+  const body = dialog.getByRole("textbox", { name: "Mensaje para el estudiante" });
+  await expect(body).toBeVisible();
+  await expect(body).toHaveAttribute("maxlength", "500");
+  await expect(dialog.getByText("0 de 500 caracteres", { exact: false })).toBeVisible();
 });
 
 test("the drawer offers an incident resolution with a note", async ({ page }) => {

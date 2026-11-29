@@ -928,6 +928,9 @@ export function StudentPortal() {
     isAnswered(item, drafts[item.item_id]),
   ).length;
   const unansweredCount = attempt.items.length - answeredCount;
+  // The support endpoint owns the effective deadline: a resume shifts it, so the
+  // countdown must follow the polled value rather than the stale attempt payload.
+  const effectiveDeadline = support?.deadline_at ?? attempt.deadline_at;
 
   return (
     <div className="space-y-4">
@@ -950,6 +953,7 @@ export function StudentPortal() {
         drafts={drafts}
         onAnswer={handleAnswer}
         serverNow={serverNow}
+        deadlineAt={effectiveDeadline}
         sync={<SyncIndicator state={syncState} queued={pendingCount} />}
         notice={notice}
         banner={
@@ -959,7 +963,7 @@ export function StudentPortal() {
             </div>
           ) : null
         }
-        submitDisabled={attempt.status !== "active" || sessionExpired || support?.paused === true}
+        submitDisabled={attempt.status !== "active" || sessionExpired}
         submitBusy={submitState === "working"}
         onSubmitRequest={() => {
           setSubmitError(null);

@@ -78,6 +78,8 @@ interface AttemptPlayerProps {
   drafts: Record<string, AnswerDraft>;
   onAnswer: (itemId: string, response: AnswerValue) => void;
   serverNow: () => number;
+  /** Effective deadline from the support endpoint when it is available. */
+  deadlineAt: string;
   sync: ReactNode;
   notice: string | null;
   banner: ReactNode;
@@ -98,6 +100,7 @@ export function AttemptPlayer({
   drafts,
   onAnswer,
   serverNow,
+  deadlineAt,
   sync,
   notice,
   banner,
@@ -146,7 +149,7 @@ export function AttemptPlayer({
             </p>
           </div>
         ) : (
-          <Countdown deadlineAt={attempt.deadline_at} serverNow={serverNow} />
+          <Countdown deadlineAt={deadlineAt} serverNow={serverNow} />
         )}
         <div className="space-y-2">
           {extraAttempts > 0 ? (
@@ -169,70 +172,74 @@ export function AttemptPlayer({
           {paused ? (
             <PausePanel
               pausedAt={pausedAt}
-              deadlineAt={attempt.deadline_at}
+              deadlineAt={deadlineAt}
               pendingCount={pendingCount}
               extraAttempts={extraAttempts}
               busy={supportBusy}
               onCheckState={onCheckState}
             />
           ) : (
-            <>
-              <section aria-labelledby={headingId} className="card border border-base-300 bg-base-100">
-                <div className="card-body gap-5">
-                  <div className="flex flex-wrap items-center gap-3 text-sm">
-                    <span className="badge badge-outline">
-                      Pregunta {index + 1} de {total}
-                    </span>
-                    <span>Puntos: {formatPoints(current.max_points)}</span>
-                  </div>
-                  <h2
-                    id={headingId}
-                    ref={questionRef}
-                    tabIndex={-1}
-                    className="text-xl font-semibold leading-snug whitespace-pre-line"
-                  >
-                    <QuestionStem item={current} />
-                  </h2>
-                  <AnswerEditor
-                    item={current}
-                    value={drafts[current.item_id]?.response}
-                    onChange={(response) => onAnswer(current.item_id, response)}
-                  />
+            <section aria-labelledby={headingId} className="card border border-base-300 bg-base-100">
+              <div className="card-body gap-5">
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="badge badge-outline">
+                    Pregunta {index + 1} de {total}
+                  </span>
+                  <span>Puntos: {formatPoints(current.max_points)}</span>
                 </div>
-              </section>
+                <h2
+                  id={headingId}
+                  ref={questionRef}
+                  tabIndex={-1}
+                  className="text-xl font-semibold leading-snug whitespace-pre-line"
+                >
+                  <QuestionStem item={current} />
+                </h2>
+                <AnswerEditor
+                  item={current}
+                  value={drafts[current.item_id]?.response}
+                  onChange={(response) => onAnswer(current.item_id, response)}
+                />
+              </div>
+            </section>
+          )}
 
-              <div className="flex flex-wrap items-center justify-between gap-3">
+          {/*
+            Submit stays reachable while the attempt is paused: the server accepts
+            a paused submission and the local drafts are never dropped.
+          */}
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {paused ? null : (
+              <button
+                type="button"
+                className="btn min-h-11"
+                disabled={index === 0}
+                onClick={() => setIndex((previous) => Math.max(0, previous - 1))}
+              >
+                Anterior
+              </button>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {paused ? null : (
                 <button
                   type="button"
                   className="btn min-h-11"
-                  disabled={index === 0}
-                  onClick={() => setIndex((previous) => Math.max(0, previous - 1))}
+                  disabled={index === total - 1}
+                  onClick={() => setIndex((previous) => Math.min(total - 1, previous + 1))}
                 >
-                  Anterior
+                  Siguiente
                 </button>
-                <div className="flex flex-wrap gap-2">
-                  <button
-                    type="button"
-                    className="btn min-h-11"
-                    disabled={index === total - 1}
-                    onClick={() =>
-                      setIndex((previous) => Math.min(total - 1, previous + 1))
-                    }
-                  >
-                    Siguiente
-                  </button>
-                  <button
-                    type="button"
-                    className="btn btn-primary min-h-11"
-                    disabled={submitDisabled || submitBusy}
-                    onClick={onSubmitRequest}
-                  >
-                    {submitBusy ? "Entregando…" : "Entregar evaluación"}
-                  </button>
-                </div>
-              </div>
-            </>
-          )}
+              )}
+              <button
+                type="button"
+                className="btn btn-primary min-h-11"
+                disabled={submitDisabled || submitBusy}
+                onClick={onSubmitRequest}
+              >
+                {submitBusy ? "Entregando…" : "Entregar evaluación"}
+              </button>
+            </div>
+          </div>
         </div>
 
         <nav

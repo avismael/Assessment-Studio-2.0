@@ -59,6 +59,8 @@ interface MockOptions {
   save?: (index: number) => { status: number; body: unknown };
   events?: (call: { index: number; batch: EventBatch }) => { status: number; body: unknown };
   messages?: SupportMessage[];
+  /** Attempt payload deadline; the support deadline is the one that governs. */
+  attemptDeadline?: string;
 }
 
 function json(body: unknown, status = 200) {
@@ -98,9 +100,11 @@ function supportView(overrides: Partial<SupportFixture> = {}): SupportFixture {
 
 async function mockStudentApi(page: Page, options: MockOptions = {}) {
   const calls: ApiCall[] = [];
+  const attemptDeadline = options.attemptDeadline ?? deadline();
   let supportCalls = 0;
   let saveCalls = 0;
   let eventCalls = 0;
+  let submitCalls = 0;
   const ackCalls: ApiCall[] = [];
   const eventBatches: EventBatch[] = [];
 
@@ -134,7 +138,7 @@ async function mockStudentApi(page: Page, options: MockOptions = {}) {
         attempt_id: attemptId,
         status: "active",
         started_at: new Date(Date.now() - 5000).toISOString(),
-        deadline_at: deadline(),
+        deadline_at: attemptDeadline,
         submitted_at: null,
         assignment_code: assignmentCode,
         items: [item],
@@ -147,11 +151,22 @@ async function mockStudentApi(page: Page, options: MockOptions = {}) {
         attempt_id: attemptId,
         status: "active",
         started_at: new Date(Date.now() - 5000).toISOString(),
-        deadline_at: deadline(),
+        deadline_at: attemptDeadline,
         submitted_at: null,
         assignment_code: assignmentCode,
         items: [item],
         answers: [],
+      });
+    }
+
+    if (path === `/api/v1/student/attempts/${attemptId}/submit` && method === "POST") {
+      submitCalls += 1;
+      return fulfill(route, {
+        attempt_id: attemptId,
+        submitted_at: new Date().toISOString(),
+        exam_version: 1,
+        status: "submitted",
+        assignment_code: assignmentCode,
       });
     }
 
@@ -201,6 +216,7 @@ async function mockStudentApi(page: Page, options: MockOptions = {}) {
     ackCalls,
     eventBatches,
     supportCalls: () => supportCalls,
+    submitCalls: () => submitCalls,
   };
 }
 
@@ -320,6 +336,83 @@ test("a paused attempt keeps the queued answer and sends it after the resume", a
   });
   await expect(page.getByText("Guardado", { exact: true })).toBeVisible();
   await expect(page.getByText("Intento adicional autorizado", { exact: false })).toBeVisible();
+});
+
+async function beginAttempt(page: Page) {
+  await page.goto("/app/estudiante");
+  await page.getByLabel("Institución (identificador)").fill("demo-north");
+  await page.getByLabel("Código de la evaluación").fill(assignmentCode);
+  await page.getByLabel("NIE").fill(syntheticNie);
+  await page.getByLabel("PIN de acceso").fill(syntheticPin);
+  await page.getByRole("button", { name: "Entrar", exact: true }).click();
+  await page.getByRole("button", { name: "Comenzar o reanudar la evaluación" }).click();
+}
+
+test("the countdown follows the support deadline after a resume-refetch", async ({ page }) => {
+  // The attempt payload keeps a stale two-hour deadline; only the support
+  // endpoint reports the real one after the resume.
+  const staleAttemptDeadline = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+  const resumedDeadline = () => new Date(Date.now() + 20 * 60 * 1000).toISOString();
+  await mockStudentApi(page, {
+    attemptDeadline: staleAttemptDeadline,
+    support: (index) =>
+      index <= 1
+        ? supportView({
+            paused: true,
+            paused_at: "2026-12-01T14:05:00Z",
+            deadline_at: staleAttemptDeadline,
+          })
+        : supportView({ deadline_at: resumedDeadline() }),
+  });
+
+  await beginAttempt(page);
+  const pausePanel = page.getByRole("alert", { name: "La evaluación está en pausa" });
+  await expect(pausePanel).toBeVisible();
+
+  await page.getByRole("button", { name: "Consultar estado" }).click();
+
+  await expect(pausePanel).toHaveCount(0);
+  await expect(page.getByRole("timer")).toHaveAccessibleName(
+    /Tiempo restante: (19|20):\d{2}/,
+  );
+});
+
+test("submit stays reachable while the attempt is paused and keeps the queued answer", async ({
+  page,
+}) => {
+  const api = await mockStudentApi(page, {
+    support: (index) =>
+      index <= 1
+        ? supportView()
+        : supportView({ paused: true, paused_at: "2026-12-01T14:05:00Z" }),
+    save: () => ({ status: 409, body: { code: "attempt_paused", message: "Attempt paused" } }),
+  });
+
+  await startAttempt(page);
+  await page.getByLabel("Tu respuesta").fill("respuesta en pausa");
+
+  const pausePanel = page.getByRole("alert", { name: "La evaluación está en pausa" });
+  await expect(pausePanel).toBeVisible();
+  await expect(
+    pausePanel.getByText("Tus respuestas quedan en cola: 1.", { exact: false }),
+  ).toBeVisible();
+
+  // The server accepts submitting a paused attempt, so the control must stay
+  // reachable instead of disappearing with the question editor.
+  const submit = page.getByRole("button", { name: "Entregar evaluación" });
+  await expect(submit).toBeVisible();
+  await expect(submit).toBeEnabled();
+
+  await submit.click();
+  const dialog = page.getByRole("dialog", { name: "¿Entregar la evaluación?" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Volver a revisar" }).click();
+
+  await expect(pausePanel).toBeVisible();
+  await expect(
+    pausePanel.getByText("Tus respuestas quedan en cola: 1.", { exact: false }),
+  ).toBeVisible();
+  expect(api.submitCalls()).toBe(0);
 });
 
 test("the message inbox acknowledges a message and reports it as read", async ({ page }) => {

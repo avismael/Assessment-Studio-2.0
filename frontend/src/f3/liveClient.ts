@@ -7,8 +7,9 @@
  *   and every command. Writes send the staff CSRF token from memory and the
  *   command Idempotency-Key.
  * - One WebSocket per assignment for live frames. The state is authoritative in
- *   PostgreSQL, so any sequence gap, reconnect or close code other than 4408
- *   rebuilds the panel from REST instead of trusting local accumulation.
+ *   PostgreSQL, so any sequence gap, reconnect or close code other than the
+ *   revocation codes rebuilds the panel from REST instead of trusting local
+ *   accumulation.
  *
  * The CSRF token is derived by the server from the session cookie, so this
  * module fetches its own copy from `/auth/me` rather than reaching into the F2
@@ -25,11 +26,15 @@ const BACKOFF_CAP_MS = 15_000;
 const MAX_RECONNECTS = 6;
 const STALE_AFTER_MS = PING_INTERVAL_MS * 3;
 
-/** 4401/4403/4404 mean the session or the membership no longer allows the hub. */
-const REVOKED_CODES = new Set([4401, 4403, 4404]);
+/**
+ * 4401/4403/4404/4408 mean the session or the membership no longer allows the
+ * hub. 4408 is the hub's re-check of the staff session, not a transient timeout,
+ * so it stops reconnecting like the rest of the revocation codes.
+ */
+const REVOKED_CODES = new Set([4401, 4403, 4404, 4408]);
 
-/** 4408 is the hub's own timeout: reconnect without calling it a revocation. */
-const TIMEOUT_CODE = 4408;
+/** Local close code for a stale connection; never sent by the hub. */
+const STALE_CLOSE_CODE = 4001;
 
 let csrfToken: string | null = null;
 
@@ -89,12 +94,25 @@ export interface LiveAssignment {
   duration_seconds: number;
 }
 
+/** One alternative question of the same type offered for an unanswered item. */
+export interface ReplacementCandidate {
+  question_version_id: string;
+  question_id?: string;
+  version?: number;
+  stem?: string;
+  type?: string;
+  points?: string | number;
+}
+
 export interface TimelineItem {
   item_id: string;
   position?: number;
+  type?: string;
   stem?: string;
   answered?: boolean;
   question_version_id?: string;
+  /** Up to 20 same-type versions, excluding the item's current version. */
+  replacement_candidates?: ReplacementCandidate[];
 }
 
 export interface TimelineEvent {
@@ -185,7 +203,9 @@ export function commandId(command: { id?: string; command_id?: string }): string
 
 export interface ResolvedIncident {
   id: string;
-  status: string;
+  /** The API returns `state`; `status` is tolerated for older payloads. */
+  state: string;
+  status?: string;
   resolution_note?: string | null;
 }
 
@@ -737,7 +757,7 @@ export class LiveSocket {
     if (Date.now() - this.lastFrameAt > STALE_AFTER_MS) {
       // No pong for three intervals: rebuild and reconnect instead of trusting a
       // connection that may be half open.
-      socket.close(TIMEOUT_CODE, "stale");
+      socket.close(STALE_CLOSE_CODE, "stale");
       return;
     }
     socket.send(JSON.stringify({ type: "ping" }));
@@ -781,7 +801,7 @@ export class LiveSocket {
   private handleClose(code: number): void {
     this.clearTimers();
     if (this.stopped) return;
-    // Every close except the hub timeout means the local view may be incomplete.
+    // Every close means the local view may be incomplete.
     this.handlers.onRefetch();
     if (REVOKED_CODES.has(code)) {
       this.stopped = true;
