@@ -163,7 +163,9 @@ export function DigitizePanel({
     ? [...detail.variant.items].sort((left, right) => left.position - right.position)
     : [];
   const attempted = detail !== null && detail.attempt_id !== null;
-  const editingDisabled = !canWrite || submitting || (result !== null && !correction);
+  const unassigned = detail !== null && detail.student_id === null;
+  const editingDisabled =
+    !canWrite || submitting || unassigned || (result !== null && !correction);
   const orderedLetters = optionLetters(Math.max(0, ...items.map((item) => item.options.length)));
 
   async function lookup(code: string) {
@@ -215,7 +217,7 @@ export function DigitizePanel({
   }
 
   async function handleSubmit() {
-    if (!detail || !canWrite) return;
+    if (!detail || !canWrite || detail.student_id === null) return;
     setLocalError(null);
     const answers = buildAnswers();
     if (!answers) return;
@@ -257,7 +259,8 @@ export function DigitizePanel({
       <SectionHeading id="f5-digitize-heading" title="Digitación de respuestas en papel">
         Buscá la hoja por su código, cargá una respuesta por ítem y enviá. El servidor califica con
         la misma regla que el flujo digital, registra una revisión y deja un evento de auditoría. La
-        pantalla nunca muestra claves de respuesta.
+        digitación es una acción del personal: se hace después de la aplicación y no depende de la
+        ventana en línea del estudiante. La pantalla nunca muestra claves de respuesta.
       </SectionHeading>
 
       <FormCard title="Buscar hoja por código">
@@ -324,8 +327,8 @@ export function DigitizePanel({
               </dl>
               {detail.student_id === null ? (
                 <Note tone="warning">
-                  Esta hoja no tiene un estudiante asociado. Asignalo en el sistema antes de
-                  registrar la nota.
+                  Esta hoja no tiene un estudiante asociado. Asignalo desde la pestaña Impresión
+                  antes de digitar: sin estudiante no se puede registrar la nota.
                 </Note>
               ) : null}
               {detail.variant === null ? (
@@ -341,7 +344,9 @@ export function DigitizePanel({
             <Note tone="warning">
               <strong>Corregir agrega una revisión nueva.</strong> La calificación anterior y el
               registro de la digitación previa se conservan en la auditoría; no se borra el
-              historial. La hoja se vuelve a digitar completa.
+              historial. Mientras la corrección parcial no esté habilitada en el servidor, la hoja
+              se vuelve a digitar completa; cuando llegue, solo las respuestas modificadas generarán
+              una revisión nueva.
             </Note>
           ) : null}
 
@@ -425,7 +430,9 @@ export function DigitizePanel({
             )}
 
             {!canWrite ? (
-              <Note>Solo docencia puede registrar o corregir la digitación.</Note>
+              <Note>
+                Tu rol es de solo lectura: solo docencia puede registrar o corregir la digitación.
+              </Note>
             ) : null}
 
             {localError ? (
@@ -448,7 +455,7 @@ export function DigitizePanel({
                 <button
                   type="button"
                   className="btn btn-primary min-h-11 motion-reduce:transition-none"
-                  disabled={!canWrite || submitting || items.length === 0}
+                  disabled={!canWrite || submitting || unassigned || items.length === 0}
                   onClick={() => void handleSubmit()}
                 >
                   {submitting

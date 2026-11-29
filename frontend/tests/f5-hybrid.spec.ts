@@ -171,15 +171,24 @@ type EntryOutcome =
   | { kind: "success" }
   | { kind: "failure"; status: number; code: string };
 
+type AssignOutcome =
+  | { kind: "success" }
+  | { kind: "failure"; status: number; code: string };
+
 interface MockOptions {
   seedVariants?: boolean;
+  /** `true` seeds one unassigned sheet; `"mixed"` adds an assigned sheet too. */
+  seedSheets?: boolean | "mixed";
   entryOutcome?: EntryOutcome;
+  assignOutcome?: AssignOutcome;
+  roles?: string[];
 }
 
 interface MockApi {
   calls: ApiCall[];
   entries: EntryCall[];
   setEntryOutcome(outcome: EntryOutcome): void;
+  setAssignOutcome(outcome: AssignOutcome): void;
 }
 
 function json(body: unknown, status = 200) {
@@ -207,7 +216,9 @@ async function bodyOf(route: Route): Promise<Record<string, unknown> | null> {
 async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> {
   const calls: ApiCall[] = [];
   const entries: EntryCall[] = [];
+  const issuedSession = { ...session, roles: options.roles ?? session.roles };
   let entryOutcome: EntryOutcome = options.entryOutcome ?? { kind: "success" };
+  let assignOutcome: AssignOutcome = options.assignOutcome ?? { kind: "success" };
   let variants: VariantSeed[] = options.seedVariants ? [variantASeed, variantBSeed] : [];
   const sheets: MockSheet[] = [];
   let sheetCounter = 0;
@@ -234,16 +245,16 @@ async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> 
     };
   }
 
-  function paperView() {
-    const sheet = sheets.find((entry) => entry.code === sheetCode);
+  function paperView(code: string) {
+    const sheet = sheets.find((entry) => entry.code === code);
     return {
-      code: sheetCode,
+      code,
       assignment_id: assignmentId,
       assignment_code: assignment?.code ?? "COD-7A",
       exam_version_id: examVersionId,
       variant_id: sheet?.variant_id ?? variantAId,
       variant_label: sheet?.variant_label ?? "A",
-      student,
+      student: sheet ? sheet.student : student,
       attempt,
     };
   }
@@ -264,6 +275,11 @@ async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> 
     return sheet;
   }
 
+  if (options.seedSheets) {
+    addSheet(variantAId, false, "unassigned");
+    if (options.seedSheets === "mixed") addSheet(variantAId, true, "graded");
+  }
+
   const prefix = `/api/v1/tenants/${tenant}`;
 
   await page.route("**/api/v1/**", async (route) => {
@@ -280,8 +296,12 @@ async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> 
       idempotencyKey: request.headers()["idempotency-key"] ?? null,
     });
 
-    if (path === "/api/v1/auth/login" && method === "POST") return route.fulfill(json(session));
-    if (path === "/api/v1/auth/me" && method === "GET") return route.fulfill(json(session));
+    if (path === "/api/v1/auth/login" && method === "POST") {
+      return route.fulfill(json(issuedSession));
+    }
+    if (path === "/api/v1/auth/me" && method === "GET") {
+      return route.fulfill(json(issuedSession));
+    }
     if (path === `${prefix}/assignments` && method === "GET") {
       return route.fulfill(json([assignment]));
     }
@@ -328,8 +348,40 @@ async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> 
       return route.fulfill(json(sheets));
     }
 
-    if (path === `${prefix}/paper/sheets/${sheetCode}` && method === "GET") {
-      return route.fulfill(json(paperView()));
+    if (
+      path.startsWith(`${prefix}/paper/sheets/`) &&
+      path.endsWith("/assign") &&
+      method === "POST"
+    ) {
+      const sheetId = decodeURIComponent(
+        path.slice(`${prefix}/paper/sheets/`.length, -"/assign".length),
+      );
+      const sheet = sheets.find((entry) => entry.id === sheetId);
+      if (!sheet) return route.fulfill(json({ code: "sheet_not_found" }, 404));
+      if (assignOutcome.kind === "failure") {
+        return route.fulfill(
+          json({ code: assignOutcome.code }, assignOutcome.status),
+        );
+      }
+      if (sheet.attempt_id !== null) {
+        return route.fulfill(json({ code: "sheet_already_entered" }, 409));
+      }
+      const studentIdFromBody =
+        typeof body?.student_id === "string" ? body.student_id : "";
+      if (studentIdFromBody !== studentId) {
+        return route.fulfill(json({ code: "invalid_student" }, 422));
+      }
+      sheet.student = student;
+      sheet.attempt_status = "absent";
+      return route.fulfill(json(sheet));
+    }
+    if (
+      path.startsWith(`${prefix}/paper/sheets/`) &&
+      !path.endsWith("/entries") &&
+      method === "GET"
+    ) {
+      const code = decodeURIComponent(path.slice(`${prefix}/paper/sheets/`.length));
+      return route.fulfill(json(paperView(code)));
     }
     if (path === `${prefix}/paper/sheets/${sheetCode}/entries` && method === "POST") {
       const answers = Array.isArray(body?.answers)
@@ -368,6 +420,9 @@ async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> 
     entries,
     setEntryOutcome(outcome: EntryOutcome) {
       entryOutcome = outcome;
+    },
+    setAssignOutcome(outcome: AssignOutcome) {
+      assignOutcome = outcome;
     },
   };
 }
@@ -468,7 +523,7 @@ test("print opens the variant document in a new tab and explains PDF and Word sc
   page,
 }) => {
   await stubWindowOpen(page);
-  await mockApi(page, { seedVariants: true });
+  await mockApi(page, { seedVariants: true, seedSheets: true });
   await openWorkspace(page);
   await openTab(page, "Impresión");
 
@@ -516,6 +571,119 @@ test("sheet creation lists codes, variant, student and attempt status", async ({
   await expect(page.getByText(/No contienen datos personales ni credenciales/i)).toBeVisible();
 });
 
+test("an unassigned sheet is assigned to an enrolled student and then listed", async ({
+  page,
+}) => {
+  await stubWindowOpen(page);
+  const api = await mockApi(page, { seedVariants: true, seedSheets: true });
+  await openWorkspace(page);
+  await openTab(page, "Impresión");
+
+  await expect(page.getByText(/no se puede digitar hasta que la asignes/i)).toBeVisible();
+  const select = page.getByLabel("Estudiante para la hoja HOJA-7A-001");
+  await expect(select).toBeEnabled();
+  await select.selectOption(studentId);
+  await page
+    .getByRole("button", { name: "Asignar estudiante a la hoja HOJA-7A-001" })
+    .click();
+
+  await expect(page.getByRole("cell", { name: "Ana Pérez", exact: true })).toBeVisible();
+  await expect(
+    page.getByText("Se asignó el estudiante a la hoja HOJA-7A-001."),
+  ).toBeVisible();
+
+  const call = api.calls.find(
+    (entry) => entry.method === "POST" && entry.path.endsWith("/assign"),
+  );
+  expect(call?.csrf).toBe(csrf);
+  expect(call?.body).toEqual({ student_id: studentId });
+});
+
+test("assigning a sheet with entries is refused with 409 and explains why", async ({ page }) => {
+  await stubWindowOpen(page);
+  await mockApi(page, {
+    seedVariants: true,
+    seedSheets: true,
+    assignOutcome: { kind: "failure", status: 409, code: "sheet_already_entered" },
+  });
+  await openWorkspace(page);
+  await openTab(page, "Impresión");
+
+  await page.getByLabel("Estudiante para la hoja HOJA-7A-001").selectOption(studentId);
+  await page
+    .getByRole("button", { name: "Asignar estudiante a la hoja HOJA-7A-001" })
+    .click();
+
+  await expect(page.getByText("sheet_already_entered")).toBeVisible();
+  await expect(page.getByText(/ya tiene entradas registradas/i)).toBeVisible();
+  await expect(
+    page.getByRole("table").getByText("Sin estudiante asociado"),
+  ).toBeVisible();
+});
+
+test("assigning a student outside the group shows the 422 error", async ({ page }) => {
+  await stubWindowOpen(page);
+  await mockApi(page, {
+    seedVariants: true,
+    seedSheets: true,
+    assignOutcome: { kind: "failure", status: 422, code: "invalid_sheet" },
+  });
+  await openWorkspace(page);
+  await openTab(page, "Impresión");
+
+  await page.getByLabel("Estudiante para la hoja HOJA-7A-001").selectOption(studentId);
+  await page
+    .getByRole("button", { name: "Asignar estudiante a la hoja HOJA-7A-001" })
+    .click();
+
+  await expect(page.getByText("invalid_sheet")).toBeVisible();
+  await expect(
+    page.getByText(/estudiante esté inscrito en el grupo/i),
+  ).toBeVisible();
+});
+
+test("admin and director read variants, print and sheets but cannot mutate", async ({ page }) => {
+  await stubWindowOpen(page);
+  const api = await mockApi(page, {
+    roles: ["director"],
+    seedVariants: true,
+    seedSheets: "mixed",
+  });
+  await openWorkspace(page);
+
+  await expect(page.getByText(/Supervisión de solo lectura/i)).toBeVisible();
+  await expect(page.getByRole("button", { name: "Crear versiones" })).toBeDisabled();
+  await expect(page.getByLabel("Etiquetas separadas por coma")).toBeDisabled();
+
+  await openTab(page, "Impresión");
+  await expect(page.getByRole("button", { name: "Crear hoja" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Generar hojas del grupo" })).toBeDisabled();
+  await expect(page.getByLabel("Estudiante para la hoja HOJA-7A-001")).toBeDisabled();
+  await expect(
+    page.getByRole("button", { name: "Asignar estudiante a la hoja HOJA-7A-001" }),
+  ).toBeDisabled();
+
+  const printButton = page.getByRole("button", { name: "Abrir documento de impresión" });
+  await expect(printButton).toBeEnabled();
+  await printButton.click();
+  const opened = await readPrintOpen(page);
+  expect(opened?.url).toContain("/print/");
+  expect(opened?.target).toBe("_blank");
+
+  await openTab(page, "Digitación");
+  await page.getByLabel("Código de la hoja").fill("HOJA-7A-002");
+  await page.getByRole("button", { name: "Buscar hoja" }).click();
+  await expect(
+    page.getByText(/solo docencia puede registrar o corregir la digitación/i),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Registrar digitación" })).toBeDisabled();
+
+  const mutations = api.calls.filter(
+    (entry) => entry.method === "POST" && !entry.path.endsWith("/auth/login"),
+  );
+  expect(mutations).toHaveLength(0);
+});
+
 test("digitization grades once, reuses the key on retry and audits a correction", async ({
   page,
 }) => {
@@ -524,6 +692,10 @@ test("digitization grades once, reuses the key on retry and audits a correction"
   api.setEntryOutcome({ kind: "failure", status: 503, code: "server_unavailable" });
   await openWorkspace(page);
   await openTab(page, "Digitación");
+
+  await expect(
+    page.getByText(/no depende de la ventana en línea del estudiante/i),
+  ).toBeVisible();
 
   await page.getByLabel("Código de la hoja").fill(sheetCode);
   await page.getByRole("button", { name: "Buscar hoja" }).click();
@@ -558,6 +730,9 @@ test("digitization grades once, reuses the key on retry and audits a correction"
 
   await expect(
     page.getByText(/La calificación anterior y el registro de la digitación previa se conservan/i),
+  ).toBeVisible();
+  await expect(
+    page.getByText(/solo las respuestas modificadas generarán una revisión nueva/i),
   ).toBeVisible();
   await page.getByRole("button", { name: "Corregir digitación" }).click();
   await expect(

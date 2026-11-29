@@ -187,7 +187,9 @@ export function VersionsPanel({
         </div>
 
         {!canWrite ? (
-          <Note>Solo docencia puede crear versiones. Podés revisar las versiones existentes.</Note>
+          <Note>
+            Tu rol es de solo lectura: podés revisar el mapeo, pero solo docencia crea versiones.
+          </Note>
         ) : null}
 
         <div className="card-actions">

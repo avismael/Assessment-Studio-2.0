@@ -21,7 +21,7 @@ import type { Variant } from "./client";
 import { DigitizePanel } from "./DigitizePanel";
 import { PrintPanel } from "./PrintPanel";
 import { VersionsPanel } from "./VersionsPanel";
-import { EmptyState, F5Alert, LoadingBlock } from "./shared";
+import { EmptyState, F5Alert, LoadingBlock, Note } from "./shared";
 
 type TabId = "versions" | "print" | "digitize";
 
@@ -210,6 +210,14 @@ export function HybridWorkspace({ session }: { session: Session }) {
                   </select>
                 </div>
               </div>
+
+              {!writable ? (
+                <Note>
+                  <strong>Supervisión de solo lectura.</strong> Podés ver versiones, imprimir y
+                  consultar hojas; crear versiones u hojas, asignar estudiantes y digitar quedan
+                  reservados a docencia.
+                </Note>
+              ) : null}
 
               <div
                 role="tablist"

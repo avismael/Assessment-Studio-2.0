@@ -5,13 +5,18 @@
  * PDF is produced by the browser print dialog; a Word export is out of F5
  * because no safe library exists and a fake `.docx` would be worse than no
  * export. Sheet codes are shown for copying but never stored in the browser.
+ *
+ * A printed sheet can be assigned to an enrolled student from its row. The
+ * server refuses the change once paper entries exist (`409
+ * sheet_already_entered`), and a sheet without a student cannot be digitized.
+ * `admin` and `director` read this panel but all mutation controls are disabled.
  */
 
 import { useEffect, useId, useState } from "react";
 
 import type { Enrollment } from "../api";
 import type { Assignment } from "../f2/teacher/client";
-import { createSheet, generateSheets, listSheets, printUrl } from "./client";
+import { assignSheet, createSheet, generateSheets, listSheets, printUrl } from "./client";
 import type { PaperSheet, Variant } from "./client";
 import {
   AttemptStatusBadge,
@@ -26,6 +31,115 @@ import {
 
 function variantLabel(variant: Variant | undefined): string {
   return variant ? `Versión ${variant.label}` : "Versión sin etiqueta";
+}
+
+function studentLabel(enrollment: Enrollment): string {
+  return `${enrollment.first_name} ${enrollment.last_name} · ${enrollment.external_id}`;
+}
+
+function SheetRow({
+  sheet,
+  tenantId,
+  canWrite,
+  enrollments,
+  onAssigned,
+}: {
+  sheet: PaperSheet;
+  tenantId: string;
+  canWrite: boolean;
+  enrollments: Enrollment[];
+  onAssigned: (sheetCode: string) => Promise<void>;
+}) {
+  const selectId = useId();
+  const [selected, setSelected] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>(null);
+
+  const assigned = sheet.student_id !== null;
+  const name =
+    sheet.student_name ??
+    (sheet.student_id
+      ? `${sheet.student_id}${sheet.external_id ? ` · ${sheet.external_id}` : ""}`
+      : null);
+
+  async function handleAssign() {
+    if (!selected) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await assignSheet(tenantId, sheet.id, selected);
+      await onAssigned(sheet.code);
+    } catch (caught) {
+      setError(caught);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <tr>
+      <td>
+        <code className="select-all font-mono font-semibold">{sheet.code}</code>
+      </td>
+      <td>{sheet.variant_label}</td>
+      <td className="min-w-56">
+        {assigned ? (
+          <span>{name ?? "Estudiante asignado"}</span>
+        ) : (
+          <div className="space-y-2">
+            <p className="text-sm font-semibold">Sin estudiante asociado</p>
+            <div className="flex flex-wrap items-end gap-2">
+              <div className="min-w-48 flex-1">
+                <label className="sr-only" htmlFor={selectId}>
+                  Estudiante para la hoja {sheet.code}
+                </label>
+                <select
+                  id={selectId}
+                  className="select select-sm w-full"
+                  value={selected}
+                  disabled={!canWrite || busy || enrollments.length === 0}
+                  onChange={(event) => setSelected(event.target.value)}
+                >
+                  <option value="">
+                    {enrollments.length === 0
+                      ? "No hay estudiantes inscritos"
+                      : "Elegí un estudiante"}
+                  </option>
+                  {enrollments.map((enrollment) => (
+                    <option key={enrollment.student_id} value={enrollment.student_id}>
+                      {studentLabel(enrollment)}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <button
+                type="button"
+                className="btn btn-sm min-h-11 motion-reduce:transition-none"
+                aria-label={`Asignar estudiante a la hoja ${sheet.code}`}
+                disabled={!canWrite || busy || !selected}
+                onClick={() => void handleAssign()}
+              >
+                {busy ? "Asignando…" : "Asignar"}
+              </button>
+            </div>
+            {!canWrite ? (
+              <p className="text-sm leading-relaxed">
+                Solo docencia puede asignar. Tu rol es de solo lectura.
+              </p>
+            ) : (
+              <p className="text-sm leading-relaxed text-base-content/70">
+                Esta hoja no se puede digitar hasta que asignes un estudiante.
+              </p>
+            )}
+            {error ? <F5Alert error={error} /> : null}
+          </div>
+        )}
+      </td>
+      <td>
+        <AttemptStatusBadge status={sheet.attempt_status} />
+      </td>
+    </tr>
+  );
 }
 
 export function PrintPanel({
@@ -60,13 +174,10 @@ export function PrintPanel({
   const effectiveVariantId = variants.some((variant) => variant.id === variantId)
     ? variantId
     : (variants[0]?.id ?? "");
-
-  const studentNames = new Map(
-    enrollments.map((enrollment) => [
-      enrollment.student_id,
-      `${enrollment.first_name} ${enrollment.last_name}`,
-    ]),
+  const sheetsForVariant = sheets.filter(
+    (sheet) => sheet.variant_id === effectiveVariantId,
   );
+  const canPrint = Boolean(effectiveVariantId) && sheetsForVariant.length > 0;
 
   useEffect(() => {
     if (!assignment) return;
@@ -90,7 +201,7 @@ export function PrintPanel({
   }, [tenantId, sheetKey, assignment]);
 
   function openPrintDocument() {
-    if (!assignment || !effectiveVariantId) return;
+    if (!assignment || !effectiveVariantId || !canPrint) return;
     const url = printUrl(tenantId, assignment.id, effectiveVariantId);
     window.open(url, "_blank", "noopener,noreferrer");
     setStatus("Se solicitó abrir el documento de impresión en una pestaña nueva.");
@@ -100,6 +211,12 @@ export function PrintPanel({
     if (!assignment) return;
     const next = await listSheets(tenantId, assignment.id);
     setSheets(next);
+    setError(null);
+  }
+
+  async function handleAssigned(sheetCode: string): Promise<void> {
+    await refreshSheets();
+    setStatus(`Se asignó el estudiante a la hoja ${sheetCode}.`);
   }
 
   async function handleCreateSheet() {
@@ -196,6 +313,12 @@ export function PrintPanel({
                 </option>
               ))}
             </select>
+            {!loading && !failed && !canPrint ? (
+              <p className="text-sm leading-relaxed text-base-content/70">
+                Creá al menos una hoja para esta versión. El documento incluye una hoja de
+                respuestas por código.
+              </p>
+            ) : null}
           </div>
         )}
 
@@ -203,7 +326,7 @@ export function PrintPanel({
           <button
             type="button"
             className="btn btn-primary min-h-11 motion-reduce:transition-none"
-            disabled={!effectiveVariantId}
+            disabled={!canPrint}
             onClick={openPrintDocument}
           >
             Abrir documento de impresión
@@ -227,7 +350,7 @@ export function PrintPanel({
             <option value="">Sin estudiante asociado</option>
             {enrollments.map((enrollment) => (
               <option key={enrollment.student_id} value={enrollment.student_id}>
-                {enrollment.first_name} {enrollment.last_name} · {enrollment.external_id}
+                {studentLabel(enrollment)}
               </option>
             ))}
           </select>
@@ -238,7 +361,9 @@ export function PrintPanel({
         </div>
 
         {!canWrite ? (
-          <Note>Solo docencia puede crear hojas. Podés revisar las hojas existentes.</Note>
+          <Note>
+            Tu rol es de solo lectura: podés imprimir y consultar hojas, pero no crear ni asignar.
+          </Note>
         ) : null}
 
         <div className="flex flex-wrap gap-3">
@@ -280,7 +405,9 @@ export function PrintPanel({
         </div>
         <p className="text-sm leading-relaxed text-base-content/70">
           Los códigos se pueden copiar para distribuirlos. No contienen datos personales ni
-          credenciales: la digitación exige una sesión de personal autenticada.
+          credenciales: la digitación exige una sesión de personal autenticada. Una hoja sin
+          estudiante no se puede digitar hasta que la asignes; la asignación se rechaza si la hoja
+          ya tiene entradas.
         </p>
         {copyStatus ? (
           <p role="status" aria-live="polite" className="text-sm">
@@ -310,21 +437,14 @@ export function PrintPanel({
               </thead>
               <tbody>
                 {sheets.map((sheet) => (
-                  <tr key={sheet.code}>
-                    <td>
-                      <code className="select-all font-mono font-semibold">{sheet.code}</code>
-                    </td>
-                    <td>{sheet.variant_label}</td>
-                    <td>
-                      {sheet.student_name ??
-                        (sheet.student_id
-                          ? (studentNames.get(sheet.student_id) ?? sheet.student_id)
-                          : "Sin estudiante asociado")}
-                    </td>
-                    <td>
-                      <AttemptStatusBadge status={sheet.attempt_status} />
-                    </td>
-                  </tr>
+                  <SheetRow
+                    key={sheet.code}
+                    sheet={sheet}
+                    tenantId={tenantId}
+                    canWrite={canWrite}
+                    enrollments={enrollments}
+                    onAssigned={handleAssigned}
+                  />
                 ))}
               </tbody>
             </table>

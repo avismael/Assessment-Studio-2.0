@@ -23,7 +23,10 @@
  * - `SheetView`: `{id, code, variant_id, variant_label, student, attempt_id,
  *   attempt_status}` with `student = {id, external_id, first_name, last_name}`.
  * - `PaperSheetView`: `{code, assignment_id, assignment_code, exam_version_id,
- *   variant_id, variant_label, student, attempt}`.
+ *   variant_id, variant_label, student, attempt, attempt_status}`.
+ * - Assign: `POST .../paper/sheets/{sheet_id}/assign` with `{student_id}` returns
+ *   the updated `PaperSheetView`; `409 sheet_already_entered` once entries exist
+ *   and `422 invalid_sheet` for a student outside the assignment group.
  * - Paper entry result: `{sheet_code, attempt_id, status, earned_points,
  *   max_points, score, graded_at, item_count, outcome}`.
  */
@@ -60,7 +63,15 @@ const errorMessages: Record<string, string> = {
   invalid_labels:
     "Las versiones no son válidas: usá entre una y cuatro etiquetas de una a ocho letras mayúsculas, sin repetir.",
   invalid_sheet:
-    "La hoja no se pudo crear: revisá la versión elegida y que el estudiante esté inscrito en el grupo.",
+    "La hoja no es válida: revisá la versión y que el estudiante esté inscrito en el grupo.",
+  invalid_student: "El estudiante no pertenece al grupo de la asignación.",
+  student_not_enrolled: "El estudiante no pertenece al grupo de la asignación.",
+  invalid_assign:
+    "No se pudo asignar el estudiante a la hoja. Revisá la hoja y el estudiante e intentá de nuevo.",
+  sheet_already_entered:
+    "La hoja ya tiene entradas registradas; no se puede asignar ni cambiar el estudiante. Usá una hoja nueva.",
+  sheet_conflict:
+    "El estudiante ya tiene otra hoja para esta versión. Revisá la tabla antes de asignar.",
   sheet_not_found: "No encontramos esa hoja. Revisá el código e intentá de nuevo.",
   invalid_idempotency_key:
     "La clave de envío no es válida. Volvé a intentar la digitación para generar una nueva.",
@@ -88,7 +99,9 @@ function spanishMessage(code: string, status: number): string {
   if (status === 409) {
     return "La solicitud choca con el estado actual. Actualizá los datos y volvé a intentar.";
   }
-  if (status === 422) return errorMessages.invalid_entry;
+  if (status === 422) {
+    return "La solicitud no cumple el contrato del servidor. Revisá los datos e intentá de nuevo.";
+  }
   if (status === 429) return errorMessages.access_limited;
   if (status >= 500) {
     return "El servidor no está disponible en este momento. Reintentá en unos segundos.";
@@ -465,6 +478,22 @@ export function generateSheets(
   return request<unknown>(
     `${assignmentPath(tenantId, assignmentId)}/sheets/generate`,
     { method: "POST", json: { variant_id: variantId }, csrf: true },
+  ).then(normalizeSheets);
+}
+
+/**
+ * Assigns an enrolled student to a printed sheet. The endpoint takes the sheet
+ * UUID (`SheetView.id`), not the code, and the server refuses the change with
+ * `409 sheet_already_entered` once paper entries exist for the sheet.
+ */
+export function assignSheet(
+  tenantId: string,
+  sheetId: string,
+  studentId: string,
+): Promise<PaperSheet[]> {
+  return request<unknown>(
+    `${tenantPath(tenantId)}/paper/sheets/${encodeURIComponent(sheetId)}/assign`,
+    { method: "POST", json: { student_id: studentId }, csrf: true },
   ).then(normalizeSheets);
 }
 
