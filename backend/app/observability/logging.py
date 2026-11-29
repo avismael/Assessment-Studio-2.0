@@ -15,6 +15,7 @@ from typing import Any
 from uuid import UUID, uuid4
 
 from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 
 REQUEST_ID_HEADER = "X-Request-ID"
 LOGGER_NAME = "assessment.access"
@@ -80,7 +81,8 @@ def install(app: FastAPI) -> None:
         started = perf_counter()
         try:
             response = await call_next(request)
-        except Exception:
+        except Exception:  # noqa: BLE001 - log, correlate and answer
+            # ``error`` is only used to keep the traceback out of the log line.
             elapsed = perf_counter() - started
             _record(app, request, 500, elapsed)
             access_log(
@@ -90,7 +92,12 @@ def install(app: FastAPI) -> None:
                 status=500,
                 duration_ms=round(elapsed * 1000, 3),
             )
-            raise
+            failure = JSONResponse(
+                {"code": "internal_error", "message": "Internal server error"},
+                status_code=500,
+            )
+            failure.headers[REQUEST_ID_HEADER] = identifier
+            return failure
         elapsed = perf_counter() - started
         response.headers[REQUEST_ID_HEADER] = identifier
         _record(app, request, response.status_code, elapsed)

@@ -19,7 +19,7 @@ Este runbook describe cómo operar Assessment Studio 2.0 en un entorno autorizad
 ## Respaldo y restauración
 
 1. `backend/scripts/backup.sh` genera un volcado con formato custom y marca de tiempo; el operador lo cifra y lo mueve fuera del host.
-2. `backend/scripts/restore.sh TARGET_DB ARCHIVO` restaura en una base distinta de la origen; el script se niega si coinciden.
+2. `backend/scripts/restore.sh --target-db DESTINO --dump ARCHIVO` restaura en una base distinta de la origen; el script se niega si coinciden o si el destino ya existe sin `--recreate`.
 3. Verificación: comparar conteos de tablas clave (`tenants`, `attempts`, `gradebook_entries`) y el hash de sus filas entre origen y destino.
 4. La restauración se prueba en un entorno aislado antes de cualquier producción y se registra fecha, comando y resultado.
 5. Tras una restauración, reconciliar intentos entregados y notas confirmadas antes de reabrir sesiones.

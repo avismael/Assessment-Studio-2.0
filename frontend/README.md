@@ -602,8 +602,6 @@ propio. No hay flujo OAuth, no se guarda ningún token y el cliente sólo normal
 documentados (un `access_token` en una respuesta se descarta). Las notas borrador se envían desde el
 libro de notas con su propia confirmación (`POST .../classroom/grades`, fuera de este panel).
 
-**Montaje pendiente.** El panel se monta hoy en `/app/f7` desde `src/main.tsx` (una sección
-`ClassroomWorkspace` con su propio `GET /auth/me` en memoria) porque `src/App.tsx` y `src/f1/**`
-pertenecen a otro carril. Para integrarlo en el shell hay que agregar la rama
-`pathname.startsWith("/app/f7")` en `src/f1/F1App.tsx` con la sesión ya autenticada y renderizar
-`<ClassroomPanel session={session} />`; después se puede borrar el montaje de `main.tsx`.
+**Montaje.** El panel se renderiza en `/app/f7` desde `src/f1/F1App.tsx` con la sesión de personal
+ya autenticada (`<ClassroomPanel session={session} />`). El shell no restaura la sesión al recargar:
+igual que en el resto de los espacios, hay que volver a entrar.
