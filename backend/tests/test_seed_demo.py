@@ -75,6 +75,8 @@ SEEDED_TABLES = (
     "library_items",
     "ai_jobs",
     "ai_candidates",
+    "grading_policies",
+    "gradebook_entries",
 )
 
 
@@ -194,6 +196,8 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
         "library_items": 3,
         "ai_jobs": 1,
         "ai_candidates": 2,
+        "grading_policies": 1,
+        "gradebook_entries": 4,
     }
 
     with engine.connect() as conn:
@@ -406,6 +410,30 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
         ("proposed", 0),
         ("proposed", 1),
     ]
+
+    with engine.connect() as conn:
+        policy = conn.execute(
+            text(
+                "SELECT status, version, weights, absent_as_zero FROM grading_policies"
+            )
+        ).one()
+        entries = {
+            row.status: row.count
+            for row in conn.execute(
+                text(
+                    "SELECT status, count(*) AS count FROM gradebook_entries "
+                    "GROUP BY status"
+                )
+            )
+        }
+
+    assert (policy.status, policy.version) == ("published", 1)
+    assert policy.weights == [
+        {"category": "evaluaciones", "weight": 40},
+        {"category": "tareas", "weight": 60},
+    ]
+    assert policy.absent_as_zero is False
+    assert entries == {"confirmed": 2, "pending": 1, "absent": 1}
 
 
 def test_seed_demo_second_run_adds_no_rows(database):

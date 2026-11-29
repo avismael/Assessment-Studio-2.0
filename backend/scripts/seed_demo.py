@@ -52,6 +52,9 @@ STUDENTS = (
     (UUID("80000000-0000-4000-8000-000000000002"), "00124", "Luis", "Perez"),
     (UUID("80000000-0000-4000-8000-000000000003"), "00125", "Carlos", "Mejia"),
 )
+ANA_STUDENT = STUDENTS[0][0]
+LUIS_STUDENT = STUDENTS[1][0]
+CARLOS_STUDENT = STUDENTS[2][0]
 
 F2_QUESTION_BASE = "91000000"
 F2_QUESTION_VERSION_BASE = "92000000"
@@ -80,6 +83,8 @@ F3_ANSWER_BASE = "9d000000"
 F3_EVENT_BASE = "9e000000"
 F3_INCIDENT_BASE = "9f000000"
 F3_MESSAGE = UUID("a0000000-0000-4000-8000-000000000001")
+F6_POLICY = UUID("b1000000-0000-4000-8000-000000000001")
+F6_ENTRY_BASE = "b2000000"
 F4_LIBRARY_BASE = "a1000000"
 F4_JOB = UUID("a2000000-0000-4000-8000-000000000001")
 F4_CANDIDATE_BASE = "a3000000"
@@ -993,6 +998,98 @@ def main() -> None:
                         "payload": json_dumps(payload, ensure_ascii=False),
                     },
                 )
+
+            # F6 gradebook: one published policy and entries that exercise
+            # confirmed, pending and absent states (8x0.4 + 7x0.6 = 7.40).
+            conn.execute(
+                text("""
+                    INSERT INTO grading_policies
+                        (id, tenant_id, period_label, version, status, weights,
+                         absent_as_zero, recovery_precedence, created_by,
+                         created_at, published_at)
+                    VALUES
+                        (:id, :tenant, '2026-1', 1, 'published',
+                         CAST(:weights AS jsonb), FALSE, 'original', :author,
+                         :created_at, :created_at)
+                    ON CONFLICT (id) DO NOTHING
+                """),
+                {
+                    "id": F6_POLICY,
+                    "tenant": NORTH,
+                    "weights": json_dumps(
+                        [
+                            {"category": "evaluaciones", "weight": 40},
+                            {"category": "tareas", "weight": 60},
+                        ]
+                    ),
+                    "author": USERS["admin"][0],
+                    "created_at": seeded_at - timedelta(days=1),
+                },
+            )
+            gradebook_rows = (
+                (
+                    ANA_STUDENT,
+                    "evaluaciones",
+                    "Diagnóstico sintético F2",
+                    "8.00",
+                    "10.00",
+                    "confirmed",
+                ),
+                (
+                    ANA_STUDENT,
+                    "tareas",
+                    "Tarea de fracciones",
+                    "7.00",
+                    "10.00",
+                    "confirmed",
+                ),
+                (
+                    CARLOS_STUDENT,
+                    "tareas",
+                    "Tarea pendiente de corrección",
+                    None,
+                    "10.00",
+                    "pending",
+                ),
+                (
+                    LUIS_STUDENT,
+                    "evaluaciones",
+                    "Evaluación no rendida",
+                    None,
+                    "10.00",
+                    "absent",
+                ),
+            )
+            for index, row in enumerate(gradebook_rows, start=1):
+                student_id, category, label, points, maximum, status = row
+                conn.execute(
+                    text("""
+                        INSERT INTO gradebook_entries
+                            (id, tenant_id, policy_id, student_id, period_label,
+                             category, source, label, points, max_points, status,
+                             created_by, created_at)
+                        VALUES
+                            (:id, :tenant, :policy, :student, '2026-1',
+                             :category, 'manual', :label,
+                             CAST(:points AS numeric(6, 2)),
+                             CAST(:max_points AS numeric(6, 2)), :status,
+                             :author, :created_at)
+                        ON CONFLICT (id) DO NOTHING
+                    """),
+                    {
+                        "id": demo_id(F6_ENTRY_BASE, index),
+                        "tenant": NORTH,
+                        "policy": F6_POLICY,
+                        "student": student_id,
+                        "category": category,
+                        "label": label,
+                        "points": points,
+                        "max_points": maximum,
+                        "status": status,
+                        "author": USERS["teacher"][0],
+                        "created_at": seeded_at - timedelta(hours=2),
+                    },
+                )
     finally:
         engine.dispose()
 
@@ -1034,6 +1131,13 @@ def main() -> None:
         "Cuenta de curaduría: curador@demo.test (aprueba o rechaza ítems). "
         "Abrí http://localhost:5173/app/f4"
     )
+    print("")
+    print("F6 · Libro y analítica.")
+    print(
+        "Política publicada 2026-1 (40 % evaluaciones, 60 % tareas) con Ana "
+        "confirmada (7.40), Carlos pendiente y Luis ausente."
+    )
+    print("Abrí http://localhost:5173/app/f6")
 
 
 if __name__ == "__main__":
