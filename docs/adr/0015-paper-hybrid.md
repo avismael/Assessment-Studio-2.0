@@ -20,6 +20,7 @@ F5 permite aplicar la misma evaluación en papel con versiones A/B, hojas de res
 - La primera digitación crea o reanuda el intento en papel con el mapeo de la variante, escribe las respuestas con revisión y califica con el mismo calificador objetivo del flujo digital.
 - Cada digitación requiere `Idempotency-Key`, permiso por recurso y un evento de auditoría con actor, hoja y resultado. Repetir la misma clave devuelve el mismo resultado; la misma clave con otro cuerpo es 409. Una corrección crea una revisión nueva y la anterior queda intacta (T10).
 - Las hojas no llevan datos personales impresos: el código identifica la hoja y el estudiante se asocia en el sistema, no en el papel.
+- La digitación es una acción de personal y ocurre fuera de la ventana en línea por diseño: no se aplican `starts_at`/`ends_at` ni `max_attempts` al intento de papel, y cada entrada queda auditada con actor y hoja.
 
 ## Iframe (T14)
 
