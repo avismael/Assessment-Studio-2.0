@@ -17,6 +17,7 @@ from app.auth.api import (
 )
 from app.auth.domain import fresh_token
 from app.auth.store import Staff
+from app.observability.clientip import client_ip
 from app.tenancy import domain, store
 
 InvitationRole = Literal["director", "teacher", "supervisor", "committee", "curator"]
@@ -146,7 +147,7 @@ def create_invitation(
 @router.post("/auth/invitations/accept")
 def accept_invitation(data: AcceptanceInput, request: Request) -> AcceptanceView:
     engine = auth_engine(request)
-    peer = request.client.host if request.client else "unknown"
+    peer = client_ip(request)
     retry = auth_store.consume_login_attempt(engine, domain.invitation_digest(peer))
     if retry is not None:
         raise StaffHTTPError(

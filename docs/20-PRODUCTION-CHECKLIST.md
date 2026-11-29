@@ -34,8 +34,10 @@ Este documento separa lo que **ya está resuelto en el código** de lo que **só
 2. Verificar la configuración: `docker compose -f compose.prod.yaml config`.
 3. Construir y levantar: `docker compose -f compose.prod.yaml build && docker compose -f compose.prod.yaml up -d`.
 4. Confirmar que `migrate` terminó correctamente (`docker compose -f compose.prod.yaml ps`).
-5. Comprobar salud: `curl -fsS https://<dominio>/api/v1/health` y `curl -fsS https://<dominio>/api/v1/ready` (ambos responden en la red privada; a través del proxy, la ruta pública expuesta es la que el operador defina).
-6. Dar de alta la institución y la primera cuenta administrativa con `scripts/create_tenant.py`; las demás cuentas se invitan desde la aplicación.
+5. Comprobar salud a través del proxy: `curl -fsS https://<dominio>/health`, `curl -fsS https://<dominio>/ready` y `curl -fsS https://<dominio>/metrics`. El proxy enruta esas tres rutas a la API; `/healthz` es del proceso web.
+6. Dar de alta la institución y la primera cuenta administrativa **antes** de abrir tráfico:
+   `CREATE_TENANT=1 CREATE_TENANT_IN_PRODUCTION=1 APP_ENV=production DATABASE_URL=… python scripts/create_tenant.py --slug <slug> --name "<nombre>" --admin-email <correo>`.
+   La contraseña inicial se imprime una sola vez; el resto del personal se invita desde la aplicación.
 7. Configurar el proxy con `X-Forwarded-For`, `X-Forwarded-Proto`, WebSocket en `/ws/` y TLS; declarar esos proxies en `TRUSTED_PROXY_IPS`.
 8. Definir el scrape de `/metrics`, la retención de logs y la alerta de `/ready` en 503.
 9. Programar el respaldo (`scripts/backup.sh`) hacia el destino cifrado del operador y documentar la restauración.

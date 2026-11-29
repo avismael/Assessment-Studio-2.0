@@ -243,6 +243,26 @@ def test_cli_refuses_production_case_insensitively(database, app_env):
     assert _scalar(engine, "SELECT count(*) FROM users") == 0
 
 
+def test_cli_allows_the_deliberate_production_bootstrap(database):
+    engine, url = database
+    result = _run(
+        url,
+        "--slug",
+        "acme",
+        "--name",
+        "Academia",
+        "--admin-email",
+        "a@b.test",
+        CREATE_TENANT="1",
+        CREATE_TENANT_IN_PRODUCTION="1",
+        APP_ENV="production",
+    )
+    assert result.returncode == 0, result.stderr
+    assert _scalar(engine, "SELECT count(*) FROM tenants") == 1
+    assert _scalar(engine, "SELECT count(*) FROM users") == 1
+    assert _scalar(engine, "SELECT count(*) FROM memberships") == 1
+
+
 def test_cli_accepts_slug_and_name_boundaries(database):
     engine, url = database
     result = _run(

@@ -6,8 +6,9 @@ Run only against a disposable or controlled database with migrations applied:
         uv run --locked python scripts/create_tenant.py \
         --slug acme --name "Academia Norte" --admin-email admin@example.test
 
-The script refuses production, creates the tenant, user and admin membership in
-one transaction, and prints a random password once without storing it.
+The script refuses production unless `CREATE_TENANT_IN_PRODUCTION=1` is set for
+the deliberate first bootstrap; it creates the tenant, user and admin membership
+in one transaction and prints a random password once without storing it.
 """
 
 import argparse
@@ -41,8 +42,15 @@ def parse_args() -> argparse.Namespace:
 def main() -> None:
     if environ.get("CREATE_TENANT") != "1":
         raise SystemExit("Set CREATE_TENANT=1 to confirm institutional provisioning.")
-    if environ.get("APP_ENV", "development").lower() in {"production", "prod"}:
-        raise SystemExit("Refusing to create institutions with APP_ENV=production.")
+    production = environ.get("APP_ENV", "development").lower() in {
+        "production",
+        "prod",
+    }
+    if production and environ.get("CREATE_TENANT_IN_PRODUCTION") != "1":
+        raise SystemExit(
+            "Refusing to create institutions with APP_ENV=production. "
+            "Set CREATE_TENANT_IN_PRODUCTION=1 for the deliberate first bootstrap."
+        )
 
     args = parse_args()
     slug = args.slug.strip()

@@ -1,0 +1,218 @@
+name: assessment-studio-prod
+
+# Production stack for Assessment Studio 2.0 (ADR-018, specs S5/S6).
+#
+# Independent from compose.yaml (the demo file): no seed service, no demo
+# profile, database without published ports, restart policies, healthchecks,
+# resource limits, log rotation and an on-demand backup service.
+#
+# It does not deploy, publish or configure TLS/DNS by itself. TLS terminates at
+# the operator's reverse proxy or load balancer; this stack serves HTTP on its
+# private network. See docs/16-DEPLOYMENT.md and docs/19-RUNBOOK.md.
+#
+# Required environment (never committed; see .env.production.example):
+#
+#   cp .env.production.example /secure/location/.env.production   # fill secrets
+#   docker compose -f compose.prod.yaml --env-file /secure/location/.env.production config
+#   docker compose -f compose.prod.yaml --env-file /secure/location/.env.production up -d --build
+#
+# Required values use `${VAR:?...}`, so a missing secret fails before any
+# container starts instead of booting a half-configured stack.
+
+x-logging: &production-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  db:
+    image: postgres:17-alpine@sha256:266d3c257594e195b309ae9d1805e54c788f1d7b375f56bf6c367aac6c917e7b
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Set POSTGRES_DB in .env.production}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env.production}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env.production}
+    # No `ports:` on purpose: the database is only reachable on the private
+    # Compose network (S5). Operators connect with `docker compose exec db psql`.
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks:
+      - edge
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    logging: *production-logging
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 1g
+
+  migrate:
+    build:
+      context: ./backend
+    command: ["alembic", "upgrade", "head"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.production}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - edge
+    # One shot: the API waits for this to exit 0 before starting.
+    restart: "no"
+    logging: *production-logging
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512m
+
+  api:
+    build:
+      context: ./backend
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.production}
+      # Must be https in production; the app refuses to start otherwise (S4).
+      AUTH_ORIGIN: ${AUTH_ORIGIN:?Set an https AUTH_ORIGIN in .env.production}
+      # Only these peers may contribute an X-Forwarded-For hop (ADR-018, S3).
+      # Defaults to the web container address on the `edge` network; append the
+      # operator's load balancer when it reaches the API directly.
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-172.29.0.10}
+      # Demo camera/evidence capture must stay off in production (S4).
+      CAMERA_ENABLED: "false"
+      EVIDENCE_ENABLED: "false"
+      AI_PROVIDER: ${AI_PROVIDER:-disabled}
+      AI_DAILY_JOB_QUOTA: ${AI_DAILY_JOB_QUOTA:-50}
+      AI_API_KEY: ${AI_API_KEY:-}
+    depends_on:
+      db:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    networks:
+      - edge
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health')",
+        ]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 20s
+    restart: unless-stopped
+    stop_grace_period: 30s
+    logging: *production-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1g
+
+  web:
+    build:
+      context: ./frontend
+    # Inside the container nginx-unprivileged listens on 8080 as uid 101 (S5).
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      api:
+        condition: service_healthy
+    networks:
+      edge:
+        # Fixed address: the API trusts this peer for X-Forwarded-For (S3).
+        # Change it here and in TRUSTED_PROXY_IPS together.
+        ipv4_address: 172.29.0.10
+    healthcheck:
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz >/dev/null || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+    restart: unless-stopped
+    logging: *production-logging
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256m
+
+  # Scheduled local backup. Enable it explicitly:
+  #   docker compose -f compose.prod.yaml --env-file ... --profile ops up -d backup
+  # It writes custom-format dumps into the `backups` volume and prints the
+  # checksum. Encryption at rest and moving the dump off the host stay with the
+  # operator (ADR-018): this stack knows no cloud destination.
+  backup:
+    profiles: ["ops"]
+    # Debian-based postgres client: the scripts are bash, and pg_dump must match
+    # the server major version (17).
+    image: postgres:17
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL in .env.production}
+      BACKUP_INTERVAL_SECONDS: ${BACKUP_INTERVAL_SECONDS:-86400}
+    command:
+      - bash
+      - -c
+      - |
+        while true; do
+          if ! /scripts/backup.sh --output-dir /backups; then
+            echo "backup failed at $(date -u +%Y-%m-%dT%H:%M:%SZ)" >&2
+          fi
+          sleep "${BACKUP_INTERVAL_SECONDS:-86400}"
+        done
+    volumes:
+      - ./backend/scripts:/scripts:ro
+      - backups:/backups
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - edge
+    restart: unless-stopped
+    logging: *production-logging
+    security_opt:
+      - no-new-privileges:true
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 512m
+
+networks:
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        # Private range for the stack. If it collides with the operator's
+        # network, change the subnet and the web address above together.
+        - subnet: 172.29.0.0/24
+
+volumes:
+  pgdata:
+  backups:

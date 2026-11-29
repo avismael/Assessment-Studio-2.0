@@ -1037,3 +1037,69 @@ Round trip verificado en local con PostgreSQL 17 descartable: migración + semil
 sintética, `backup.sh`, `restore.sh` a una base nueva, 45 de 45 tablas con el
 mismo conteo y hashes idénticos de `tenants` (`c5d0e473…`), `attempts`
 (`47d404df…`) y `gradebook_entries` (`b61272f8…`).
+
+## Endurecimiento de producción · T1
+
+La API se prepara para correr detrás del proxy del operador sin cambiar su
+contrato. Ver [ADR 0018](../docs/adr/0018-production-config.md).
+
+### Cliente real detrás del proxy (S3)
+
+En Compose el par directo de toda solicitud es el contenedor nginx, así que un
+límite calculado con `request.client.host` daría una sola cubeta para todos los
+usuarios. `TRUSTED_PROXY_IPS` enumera, separados por coma, las direcciones
+IPv4/IPv6 exactas de los proxies propios (sin CIDR; una entrada inválida se
+ignora):
+
+```sh
+TRUSTED_PROXY_IPS=10.0.0.9,2001:db8::9
+```
+
+Sólo si el par directo está en esa lista se toma el primer salto de
+`X-Forwarded-For` (recortado y validado como IP). Sin la variable, o si el
+encabezado falta, es inválido o viene de otro par, se conserva el par del
+socket: un cliente cualquiera no puede inventar cubetas nuevas. El límite de
+login de personal y el de acceso estudiantil usan esta dirección; la resolución
+nunca lanza y cae al par del socket ante cualquier valor dudoso. La misma regla
+gobierna `X-Forwarded-Proto`.
+
+Prueba: `uv run --locked pytest tests/test_client_ip.py` (los casos de cubetas
+separadas y de encabezado ignorado requieren `TEST_DATABASE_URL`).
+
+### Arranque seguro (S4)
+
+Con `APP_ENV=production` (o `prod`), `create_app()` recolecta **todos** los
+problemas y falla con un único `RuntimeError` en lugar de servir:
+
+- `AUTH_ORIGIN` obligatorio y con `https://` (las cookies `__Host-` no admiten
+  HTTP).
+- `DATABASE_URL` obligatorio.
+- `CAMERA_ENABLED` y `EVIDENCE_ENABLED` en `false` o ausentes; cualquier otro
+  valor cuenta como habilitado.
+
+En desarrollo y pruebas no hay validación nueva. Las contraseñas por defecto de
+PostgreSQL no se revisan aquí porque la aplicación no las ve: las controla el
+archivo de Compose.
+
+Prueba: `uv run --locked pytest tests/test_production_config.py`.
+
+### Cabeceras de seguridad (S2)
+
+nginx sigue siendo autoritativo para el contenido estático; la API repite las
+cabeceras en cada respuesta como defensa en profundidad:
+
+| Cabecera | Valor |
+|---|---|
+| `X-Content-Type-Options` | `nosniff` |
+| `Referrer-Policy` | `no-referrer` |
+| `Permissions-Policy` | `camera=(), microphone=(), geolocation=()` |
+| `Content-Security-Policy` | `default-src 'none'; frame-ancestors 'self'` (sólo respuestas JSON) |
+| `Strict-Transport-Security` | `max-age=31536000; includeSubDomains` (sólo HTTPS) |
+
+`Strict-Transport-Security` se emite únicamente cuando el esquema de la
+solicitud es `https`; `X-Forwarded-Proto` se acepta sólo desde un par confiable
+de `TRUSTED_PROXY_IPS`. `X-Request-ID` sigue viajando en la misma respuesta y no
+se duplica ninguna línea. Ni `/health`, ni `/ready`, ni `/metrics` cambian de
+forma.
+
+Prueba: `uv run --locked pytest tests/test_security_headers.py`.

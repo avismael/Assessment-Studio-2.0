@@ -21,6 +21,7 @@ from app.auth.api import (
 )
 from app.auth.domain import csrf_token, fresh_token, session_digest
 from app.auth.store import Staff
+from app.observability.clientip import client_ip
 from app.support import store as support_store
 
 STUDENT_COOKIE = "__Host-student_session"
@@ -245,7 +246,7 @@ def rotate_pins(
 @router.post("/student/access", tags=["student attempts"])
 def access(data: AccessInput, request: Request, response: Response) -> dict[str, Any]:
     engine = auth_engine(request)
-    peer = request.client.host if request.client else "unknown"
+    peer = client_ip(request)
     retry = auth_store.consume_login_attempt(
         engine, session_digest(f"student-access:{peer}")
     )
