@@ -293,8 +293,30 @@ reanudación, la entrega alcanzable durante la pausa sin perder la respuesta en 
 mensajes con `Confirmar lectura`, y un lote de eventos duplicado que se informa como deduplicado sin
 mostrar errores.
 
+`tests/f7-pwa.spec.ts` cubre la PWA contra el build de producción (`vite preview`, porque el
+service worker sólo se registra con `import.meta.env.PROD`): el enlace al manifiesto, los dos
+`theme-color`, el manifiesto es-SV instalable (`start_url` `/app`, `display` `standalone`,
+`#4f46e5`/`#f1f5f9`), los iconos deterministas de `public/icons/`, el registro en `/sw.js` con
+alcance `/`, el precacheo del app shell, la ausencia de respuestas `/api/*` en Cache Storage tras
+una llamada real (con `caches.keys()` y `cache.match`), el respaldo `offline.html` en una
+navegación sin conexión, el borrado de cachés viejas al activar y el aviso de instalación. En
+Firefox, `context.setOffline` no alcanza el `fetch` del service worker, así que la navegación
+offline real se ejecuta sólo en Chromium y el documento offline precacheado se verifica en el
+resto. También comprueba que el portal estudiantil muestra el aviso persistente sin conexión, sin
+una segunda cola y sin inventar un recibo.
+
+`tests/f7-classroom.spec.ts` cubre el panel de Classroom con `page.route` y las formas reales de
+`backend/app/integrations/classroom/api.py`: estado deshabilitado con autorización institucional y
+exportación manual, vista previa del servidor (`job_id`, curso, tarea, evaluación) y publicación
+sólo tras confirmar el `job_id`, `task_not_owned` (T12) con la exportación manual, y
+`permission_denied`. No prueba OAuth, credenciales ni la API real de Classroom.
+
 El humo usa el build de producción en loopback (puerto 4173). En Ubuntu, si faltan dependencias
-del sistema, consultá los requisitos de Playwright antes de instalarlas.
+del sistema, consultá los requisitos de Playwright antes de instalarlas. Si la versión de
+Playwright no tiene su binario de WebKit descargado (`browserType.launch: Executable doesn't exist
+at …/webkit-2388/pw_run.sh`), los 94 casos de WebKit fallan antes de cargar la aplicación: es un
+problema del entorno, no del código. `npm exec -- playwright install chromium firefox webkit`
+instala los binarios que falten.
 
 ## Asistente de IA y biblioteca curada F4
 
@@ -519,3 +541,67 @@ estudiante con 7.40 y pendientes o ausentes informados aparte; exportación CSV 
 en la consulta; creación del borrador de repaso con `item_ids`, ids devueltos y ausencia de claves
 y de publicación; modo de sólo lectura de dirección; y registro manual de una entrada con estado
 pendiente. No prueba la base de datos, el alfa real, las cookies ni la autorización del servidor.
+
+## PWA, offline y Classroom F7
+
+**Manifiesto y temas.** `public/manifest.webmanifest` declara `name`, `short_name`, `lang`
+`es-SV`, `start_url` `/app`, `scope` `/`, `display` `standalone`, `id` `/app` y los iconos
+`public/icons/` (`icon.svg`, `icon-192.png`, `icon-512.png` y `icon-maskable-512.png`). El
+manifiesto tiene un solo `theme_color`/`background_color`; usa el par del tema claro
+(`#4f46e5`, primario de `assessment-light`, y `#f1f5f9`, su `base-200`). El tema oscuro se cubre
+con dos `meta name="theme-color"` con `prefers-color-scheme` en `index.html` (`#4f46e5` claro,
+`#1e293b` oscuro, el `base-100` del tema oscuro). Los iconos se generan desde los SVG del mismo
+directorio, sin recursos externos:
+
+```sh
+cd frontend/public/icons
+rsvg-convert -w 192 -h 192 icon.svg -o icon-192.png
+rsvg-convert -w 512 -h 512 icon.svg -o icon-512.png
+rsvg-convert -w 512 -h 512 icon-maskable.svg -o icon-maskable-512.png
+```
+
+**Service worker (`public/sw.js`, sin paso de build).** Precaches sólo el app shell (`/`, `/app`,
+`/app/estudiante`, `/guia`, `/manifest.webmanifest`, `/offline.html`) y, al instalar y activar,
+resuelve del HTML construido los `/assets/*` versionados (`refreshShellAssets`) para que un build
+nuevo reemplace los nombres anteriores. Una navegación con conexión la resuelve el navegador; sólo
+cuando `self.navigator.onLine` es falso el worker responde desde la caché del shell o, si la ruta no
+está precacheada, con `offline.html`. Esa condición evita poner al worker en medio de cada
+petición conectada: el tráfico de la app queda visible en devtools y en las pruebas de contrato.
+`/api/` y `/ws/` se devuelven intactos (sin `respondWith`), nunca se guardan, y tampoco se cachea
+ninguna respuesta con `Cache-Control: no-store/private`, `Set-Cookie` o `X-Exam-Data`. Al activar
+se borran las cachés `assessment-studio-*` que no son la versión actual; las cachés de otro origen o
+de otra app no se tocan. Si cambia el HTML del shell hay que subir `CACHE_VERSION` para forzar
+instalación.
+
+**Registro y actualización.** `src/main.tsx` registra el worker sólo con `import.meta.env.PROD`
+(scope `/`), así que `npm run dev` nunca lo activa. Una versión nueva queda en espera: la página
+muestra «Hay una versión nueva de la aplicación» con «Actualizar ahora», que manda `SKIP_WAITING` y
+recarga una sola vez cuando el nuevo worker toma el control. Nunca hay recarga automática y la
+recarga manual no borra la cola de F2 (vive en IndexedDB). «Instalar aplicación» usa
+`beforeinstallprompt` cuando el navegador lo ofrece; cuando no, explica la instalación desde el menú
+del navegador. `offline.html` es una página estática es-SV que recuerda que las respuestas guardadas
+siguen en el equipo y que el servidor decide el plazo.
+
+**Sin conexión en el portal estudiantil.** `src/f2/student/OfflineNotice.tsx` muestra un aviso
+persistente cuando `navigator.onLine` es falso: las respuestas se guardan en este dispositivo, se
+envían al volver la conexión y el servidor decide el plazo. No agrega almacenamiento ni una segunda
+cola: la única cola sigue siendo `src/f2/student/queue.ts` y una entrega fuera de plazo no se
+acepta en el cliente ni se inventa en el servidor.
+
+**Panel de Classroom.** `src/f7/ClassroomPanel.tsx` consume el contrato real del adaptador
+deshabilitado por defecto: `GET /api/v1/tenants/{tid}/classroom/status` (sólo administración)
+devuelve `{configured, provider, reason}`; con `configured: false` explica que publicar requiere
+credenciales del proyecto y autorización institucional y ofrece la exportación manual
+(`/app/f6`). Con el adaptador habilitado pide `ID` de curso y tarea, prepara la vista previa con
+`POST .../classroom/publish` `{assignment_id, course_id, task_id?}` (`job_id`, `status`
+`preview`, curso, tarea, evaluación, `expires_in_seconds`) y sólo publica al confirmar con
+`POST .../classroom/publish/{job_id}/confirm`, que envía únicamente el `job_id`. La vista previa se
+consume una sola vez. `task_not_owned` (T12) se muestra con su código y la exportación manual;
+`permission_denied`, `provider_disabled`, `preview_not_found` y `course_not_found` tienen mensaje
+propio. No hay flujo OAuth, no se guarda ningún token y el cliente sólo normaliza campos
+documentados (un `access_token` en una respuesta se descarta). Las notas borrador se envían desde el
+libro de notas con su propia confirmación (`POST .../classroom/grades`, fuera de este panel).
+
+**Montaje.** El panel se renderiza en `/app/f7` desde `src/f1/F1App.tsx` con la sesión de personal
+ya autenticada (`<ClassroomPanel session={session} />`). El shell no restaura la sesión al recargar:
+igual que en el resto de los espacios, hay que volver a entrar.

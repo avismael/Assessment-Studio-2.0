@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Assessment Studio 2.0">
+  <title>Assessment Studio 2.0</title>
+  <rect width="512" height="512" fill="#4f46e5" />
+  <g transform="translate(51.2 51.2) scale(0.8)">
+    <path d="M168 120h132l60 60v204a24 24 0 0 1-24 24H168a24 24 0 0 1-24-24V144a24 24 0 0 1 24-24z" fill="#ffffff" />
+    <path d="M300 120v60h60z" fill="#c7d2fe" />
+    <rect x="192" y="272" width="30" height="88" rx="10" fill="#4f46e5" />
+    <rect x="241" y="240" width="30" height="120" rx="10" fill="#4f46e5" />
+    <rect x="290" y="208" width="30" height="152" rx="10" fill="#4f46e5" />
+    <path d="M186 196l24 24 46-50" fill="none" stroke="#15803d" stroke-width="24" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+</svg>

@@ -165,6 +165,12 @@ export function Dashboard({
             >
               Libro y analítica F6
             </Link>
+            <Link
+              to="/app/f7"
+              className="btn btn-outline min-h-11 motion-reduce:transition-none"
+            >
+              Classroom y PWA F7
+            </Link>
             <button
               type="button"
               onClick={onLogout}

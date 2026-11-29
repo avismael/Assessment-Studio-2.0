@@ -42,6 +42,11 @@
 - F6: analítica con intento oficial, distractores, dificultad, discriminación y alfa que nunca muestran números inválidos y siempre informan n y motivo.
 - F6: repaso que crea un borrador nuevo por selección, sin claves y sin publicar; exportación CSV con protección de fórmulas.
 - F6 completada: **452 pruebas backend** y **167 Playwright**, matemática verificada a mano.
+- F7: PWA instalable con service worker de app shell que excluye `/api` y `/ws`, página offline accesible y aviso de actualización manual.
+- F7: `/ready`, `/metrics` Prometheus sin identidad y logs estructurados con `request_id` normalizado; 500 correlacionado.
+- F7: adaptador de Classroom deshabilitado por defecto con vista previa de un solo uso, confirmación explícita y T12 con exportación manual.
+- F7: script de carga reproducible (50 usuarios medidos: 954 solicitudes, 0 % errores, p95 272 ms) y respaldo/restauración con hashes idénticos; runbook operativo.
+- F7 completada en código: **503 pruebas backend** y **189 Playwright**. Pendientes: cargas 100/350 en staging, restauración en staging, OAuth real y autorización de producción.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
