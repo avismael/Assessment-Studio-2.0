@@ -361,3 +361,79 @@ sugerencia por encima del máximo rechazada por el servidor sin estado aprobado,
 exitosa, gating de curaduría, aprobación e importación con atribución derivada, copia de `alt_text`
 como metadato y creación de un borrador plano. No prueba el proveedor real, las cuotas, la base de
 datos ni las cookies.
+
+## Papel, versiones y digitación F5
+
+`/app/f5` expone tres pestañas dentro de la sesión de personal: **Versiones**, **Impresión** y
+**Digitación**. La ruta la monta el shell con `HybridWorkspace` de `src/f5/HybridWorkspace.tsx` y
+recibe la `Session` de `src/api.ts`. Todas las pestañas declaran el mismo límite: datos sintéticos,
+hojas sin datos personales impresos y ninguna clave de respuesta en el navegador.
+
+1. **Versiones.** Elegí una asignación publicada con el selector superior y creá A/B con una lista
+   de etiquetas. La API acepta entre una y cuatro etiquetas de una a ocho letras mayúsculas y
+   devuelve `VariantView`; la pestaña pide el detalle de cada versión para mostrar el mapeo
+   congelado: posición, tipo, `max_points` y `option_order`. El orden de opciones se muestra con las
+   mismas letras A/B/C que usa el documento impreso. Crear versiones no modifica la versión
+   publicada ni los intentos existentes.
+2. **Impresión.** El botón abre
+   `/api/v1/tenants/{tid}/assignments/{aid}/print/{variant_id}` con `window.open` y
+   `noopener,noreferrer` en una pestaña nueva, y se habilita cuando la versión elegida ya tiene al
+   menos una hoja: el documento incluye una hoja de respuestas por código. El PDF sale del diálogo
+   de impresión del navegador; la exportación a Word queda fuera de F5 porque no hay una librería
+   segura y un `.docx` falso sería peor que no exportar. Se pueden crear hojas individuales (con o
+   sin estudiante) o generar una por inscripción con `POST .../sheets/generate`. La tabla muestra
+   código, versión, estudiante y estado del intento. Una fila sin estudiante ofrece un selector con
+   la nómina del grupo y «Asignar»: la llamada es
+   `POST /api/v1/tenants/{tid}/paper/sheets/{sheet_id}/assign` con `{"student_id"}` y exige docente
+   autor, CSRF y origen. Una hoja sin estudiante no se puede digitar; la asignación se rechaza con
+   `409 sheet_already_entered` si la hoja ya tiene entradas y con `422` si el estudiante no
+   pertenece al grupo. Los códigos se pueden copiar; no llevan datos personales ni credenciales.
+3. **Digitación.** Se busca la hoja por su código. La vista de papel trae `variant_id`,
+   `assignment_code`, estudiante e intento, pero no los ítems: la pestaña pide el detalle de la
+   versión y arma un editor por ítem. Selección simple y múltiple usan las letras impresas; verdadero
+   o falso, respuesta corta y numérica reutilizan los editores del portal estudiantil. Completar
+   espacios, relacionar y ordenar usan un editor de texto JSON validado por el servidor, porque la
+   API de papel no envía los cuerpos de los ítems. La digitación es una acción del personal: se hace
+   después de la aplicación y no depende de la ventana en línea del estudiante. Cada envío usa una
+   sola `Idempotency-Key` y la reutiliza en los reintentos; una corrección usa una clave nueva. La
+   respuesta real del servidor (`earned_points`, `max_points`, `score`, `graded_at`, `status`,
+   `item_count`, `outcome`) alimenta el resultado y la nota de auditoría derivada del evento
+   `paper.entry`; un `409 entry_conflict` y un `422 invalid_entry` se muestran con su código y
+   mensaje en español. La corrección conserva la calificación anterior y el registro previo en la
+   auditoría; mientras la corrección parcial no esté habilitada en el servidor, la hoja se vuelve a
+   digitar completa y, cuando llegue, solo las respuestas modificadas generarán una revisión nueva.
+
+**Roles.** Docencia crea versiones y hojas, asigna estudiantes y digita. `admin` y `director`
+pueden leer versiones, imprimir (cuando hay hojas) y consultar hojas, pero sus controles de
+creación, asignación y digitación quedan deshabilitados y la pantalla declara «Supervisión de solo
+lectura».
+
+**Iframe (T14).** En `/app/estudiante`, si `window.top !== window.self`, el portal muestra
+`FrameNotice`: explica que la evaluación debe abrirse en su propia pestaña, ofrece un enlace
+`target="_blank"` con `rel="noopener noreferrer"` a la dirección actual y una instrucción de copiar
+la dirección. No intenta escapar del marco, no navega a la página contenedora, no infiere intención
+ni bloquea la salida.
+
+**Campos reales consumidos.** `VariantView` (`id`, `label`, `item_count`, `created_at`),
+`VariantDetailView` (`id`, `exam_version_id`, `label`, `created_at`, `items`), `VariantItemView`
+(`item_id`, `position`, `question_version_id`, `type`, `max_points`, `option_order`), `SheetView`
+(`id`, `code`, `variant_id`, `variant_label`, `student`, `attempt_id`, `attempt_status`), con
+`student` (`id`, `external_id`, `first_name`, `last_name`), `PaperSheetView` (`code`,
+`assignment_id`, `assignment_code`, `exam_version_id`, `variant_id`, `variant_label`, `student`,
+`attempt`) y el resultado de digitación (`sheet_code`, `attempt_id`, `status`, `earned_points`,
+`max_points`, `score`, `graded_at`, `item_count`, `outcome`). Las solicitudes envían `labels`;
+`variant_id` y `student_id` opcional; `student_id` para asignar una hoja por su `SheetView.id`; y
+`answers[{item_id, response}]`. La asignación devuelve la hoja actualizada y usa `409
+sheet_already_entered` o `422` según el contrato. No se envían ni guardan claves de respuesta.
+
+`tests/f5-hybrid.spec.ts` cubre con `page.route` las formas anteriores: creación A/B y mapeo
+congelado con su orden de opciones, apertura del documento de impresión con URL y pestaña nueva,
+creación individual y por grupo con la tabla de códigos, asignación de una hoja sin estudiante con
+`POST .../assign`, los errores `409 sheet_already_entered` y `422` por un estudiante fuera del
+grupo, el modo de solo lectura de `admin`/`director` (controles deshabilitados, impresión disponible
+con hojas y ninguna mutación), digitación con reutilización de la `Idempotency-Key` en un reintento,
+corrección con clave nueva y aviso de que la calificación previa se conserva en la auditoría, y los
+errores `409 entry_conflict` y `422 invalid_entry`. `tests/f5-iframe.spec.ts` sirve una página de
+prueba que embebe `/app/estudiante` y comprueba el aviso, la ausencia del aviso fuera del marco y
+que el enlace abre otra pestaña sin mover la página contenedora. Ninguno prueba la base de datos,
+las cookies, el QR ni el CSS de impresión.

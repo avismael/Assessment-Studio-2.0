@@ -153,6 +153,12 @@ export function Dashboard({
             >
               IA y biblioteca F4
             </Link>
+            <Link
+              to="/app/f5"
+              className="btn btn-outline min-h-11 motion-reduce:transition-none"
+            >
+              Papel y QR F5
+            </Link>
             <button
               type="button"
               onClick={onLogout}

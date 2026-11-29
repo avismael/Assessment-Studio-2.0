@@ -14,6 +14,7 @@ import type { EventBufferState } from "../../f3/events";
 import { AccessForm } from "./AccessForm";
 import type { AccessValues } from "./AccessForm";
 import { AttemptPlayer } from "./AttemptPlayer";
+import { FrameNotice } from "./FrameNotice";
 import { asAnswerValue, isAnswered } from "./answers";
 import type { AnswerDraft, AnswerValue } from "./answers";
 import {
@@ -67,7 +68,7 @@ function answerRevision(view: AttemptView, itemId: string): number {
   return answer ? answer.revision : 0;
 }
 
-export function StudentPortal() {
+function StudentPortalBody() {
   const clientRef = useRef<StudentClient | null>(null);
   clientRef.current ??= new StudentClient();
   const client = clientRef.current;
@@ -1042,5 +1043,18 @@ export function StudentPortal() {
         </form>
       </dialog>
     </div>
+  );
+}
+
+/**
+ * The frame notice wraps every portal state (access form, attempt and receipt)
+ * so an embedded tab always sees the T14 guidance. It never blocks the portal.
+ */
+export function StudentPortal() {
+  return (
+    <>
+      <FrameNotice />
+      <StudentPortalBody />
+    </>
   );
 }

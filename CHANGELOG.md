@@ -34,6 +34,10 @@
 - F4: candidatos con aceptar/editar/rechazar y creación de la pregunta sólo con aprobación docente; sugerencia de puntuación por criterio acotada por el servidor, sin decidir la nota.
 - F4: biblioteca curada con licencia, texto alternativo, revisión de curaduría e importación al banco con atribución.
 - F4 completada: **389 pruebas backend** y **122 Playwright**, 34 probes independientes, imagen fuera de alcance documentada en ADR-014.
+- F5: versiones A/B con mapeo congelado, impresión lista para PDF con QR y hoja de respuestas separada, y códigos de hoja con asignación de estudiante.
+- F5: digitación en papel idempotente por hoja, con la misma regla de nota que el flujo digital, revisiones que conservan la anterior y auditoría por entrada.
+- F5: aviso de iframe en el portal (T14) sin intentar escapar del marco.
+- F5 completada: **424 pruebas backend** y **149 Playwright**, prueba de impresión con `page.pdf()`.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.

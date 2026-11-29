@@ -698,3 +698,59 @@ petición. No se usa IA para integridad, sanciones ni rasgos personales.
 
 Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_ai_migration.py tests/test_ai_jobs.py tests/test_ai_candidates.py tests/test_ai_grading.py tests/test_ai_injection.py tests/test_library_api.py`.
+
+## Papel, QR y digitación por versión · F5 en desarrollo
+
+La revisión `0014_hybrid` agrega `print_variants`, `print_variant_items`,
+`paper_sheets` y `paper_entries` sin modificar las tablas anteriores. Una
+versión de impresión es un **mapeo congelado** del orden de ítems y del orden
+de opciones derivado de una semilla determinista por institución, versión del
+examen y etiqueta. Repetir la creación de una etiqueta devuelve la misma versión
+sin tocar la versión publicada del examen.
+
+La generación de QR usa `qrcode==8.2` con su fábrica SVG; no se instala Pillow
+ni ninguna librería de imágenes. El QR es una ayuda de búsqueda, no una
+credencial: la digitación exige sesión de personal y validación en el servidor.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /assignments/{assignment_id}/variants` | Docente propietario; `{"labels": ["A","B"]}`, 1–4 etiquetas únicas de una a ocho letras mayúsculas. |
+| `GET /assignments/{assignment_id}/variants` | Docente propietario, administración y dirección; `id`, `label`, `item_count`, `created_at`. |
+| `GET /assignments/{assignment_id}/variants/{variant_id}` | Docente propietario, administración y dirección; mapeo congelado con `item_id`, `position`, `question_version_id`, `type`, `max_points` y `option_order`. |
+| `GET /assignments/{assignment_id}/print/{variant_id}` | Docente propietario, administración y dirección; HTML listo para imprimir con CSS `@page`, preguntas en el orden de la versión y una hoja de respuestas por código. Cada tipo conserva su cuerpo: opciones, columnas de relación, ítems para ordenar, líneas por espacio en blanco y líneas de respuesta. |
+| `POST /assignments/{assignment_id}/sheets` | Docente propietario; `{"variant_id", "student_id"?}`; crea una hoja con código de 10 caracteres sin letras ni dígitos ambiguos. Sin estudiante, la hoja queda imprimible pero no puede digitarse hasta asignarla. |
+| `POST /assignments/{assignment_id}/sheets/generate` | Docente propietario; una hoja por estudiante inscrito en el grupo, sin duplicados. |
+| `GET /assignments/{assignment_id}/sheets` | Docente propietario, administración y dirección; código, versión, estudiante y estado del intento. `attempt_status` es `unassigned`, `absent` o el estado real del intento. |
+| `GET /paper/sheets/{code}` | Docente propietario, administración y dirección; hoja, versión, estudiante, intento y `attempt_status`. |
+| `POST /paper/sheets/{sheet_id}/assign` | Docente propietario; `{"student_id"}` inscribe o reasigna un estudiante del grupo antes de la primera digitación; después devuelve `409 sheet_already_entered`. Registra `paper.assign`. |
+| `POST /paper/sheets/{code}/entries` | Docente propietario; requiere `Idempotency-Key` y cuerpo `{"answers": [{"item_id", "response"}]}`. |
+
+### Digitación en papel (T10)
+
+La digitación en papel es una acción de personal fuera de la ventana en línea:
+no se exige que la asignación esté abierta ni se aplica `max_attempts` al
+intento creado por el operador. La primera digitación crea el intento en papel
+con el mapeo de la versión: ítems en el orden congelado, `attempt_no` siguiente,
+estado `submitted`, `submitted_at` y `last_seen_at` en el momento de la entrada.
+Cada respuesta se guarda con revisión 1 y se califica con el mismo dominio
+objetivo del flujo digital; los totales se recalculan con `recompute_attempt`,
+sin una segunda regla de nota.
+
+La clave de idempotencia se limita a la hoja: la unicidad es
+`(institución, hoja, clave)` y el hash incluye el identificador de la hoja, así
+que la misma clave en otra hoja es una entrada nueva. Repetir la misma clave con
+el mismo cuerpo devuelve exactamente el mismo resultado sin crear filas. La
+misma clave con otro cuerpo devuelve `409 entry_conflict`. Un ítem ajeno a la
+versión, un ítem duplicado o una respuesta que no es objeto/arreglo devuelve
+`422 invalid_entry` sin escritura parcial. Una corrección con otra clave solo
+incrementa la revisión y agrega una revisión de nota objetiva para las
+respuestas que realmente cambiaron; las respuestas y revisiones anteriores
+quedan intactas. Cada entrada registra un único `paper.entry` en auditoría con
+código de hoja, actor, cantidad de ítems y resultado.
+
+La hoja impresa no lleva NIE, nombres ni datos personales: el código identifica
+la hoja y el estudiante se asocia en el sistema o con `POST .../assign`. Ninguna
+respuesta de hojas, versiones o impresión incluye claves de respuesta.
+
+Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_hybrid_migration.py tests/test_hybrid_variants.py tests/test_hybrid_print.py tests/test_hybrid_paper.py tests/test_hybrid_equivalence.py`.
