@@ -38,6 +38,10 @@
 - F5: digitación en papel idempotente por hoja, con la misma regla de nota que el flujo digital, revisiones que conservan la anterior y auditoría por entrada.
 - F5: aviso de iframe en el portal (T14) sin intentar escapar del marco.
 - F5 completada: **424 pruebas backend** y **149 Playwright**, prueba de impresión con `page.pdf()`.
+- F6: libro por período con políticas versionadas, entradas manuales, recuperación con precedencia y estados ausente/pendiente/confirmada.
+- F6: analítica con intento oficial, distractores, dificultad, discriminación y alfa que nunca muestran números inválidos y siempre informan n y motivo.
+- F6: repaso que crea un borrador nuevo por selección, sin claves y sin publicar; exportación CSV con protección de fórmulas.
+- F6 completada: **452 pruebas backend** y **167 Playwright**, matemática verificada a mano.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
