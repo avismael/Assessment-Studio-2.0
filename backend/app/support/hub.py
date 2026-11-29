@@ -29,7 +29,7 @@ def _deliver(queue: asyncio.Queue, frame: dict) -> None:
 
     try:
         queue.put_nowait(frame)
-    except (RuntimeError, asyncio.QueueFull):
+    except RuntimeError, asyncio.QueueFull:
         return
 
 
