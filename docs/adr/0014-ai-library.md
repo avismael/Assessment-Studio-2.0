@@ -34,3 +34,7 @@ F4 prepara generación asistida y sugerencia de puntuación sin convertir la IA 
 ## Fuera de F4
 
 Llamadas a proveedores externos, modelos fijados, inferencia de rasgos personales, razonamiento interno del modelo, publicación automática y uso de IA para integridad o sanciones.
+
+## Adenda: configuración por institución
+
+La administración puede elegir el proveedor (`disabled` o `synthetic`) y el cupo diario por institución; dejar el campo vacío hereda el valor del despliegue (`AI_PROVIDER`, `AI_DAILY_JOB_QUOTA`). La elección de la institución nunca habilita un proveedor con credenciales reales: eso sigue siendo un paso de operación en el backend, con su propia autorización. La tabla `ai_settings` guarda sólo esas dos preferencias; no existen columnas para claves ni tokens, y la pantalla las explica pero no las pide.
