@@ -452,9 +452,10 @@ automáticamente.
    `GET .../assignments/{aid}/attempts`: la UI no lo infiere ni envía `attempt_id` con otra
    política, y el servidor rechaza ambas cosas. La vista muestra siempre `n` elegibles, respondidos
    y faltantes, y la tabla por ítem con acierto, parcial, dificultad, discriminación, banderas y
-   respuestas contabilizadas. Si la API devuelve `null`, la celda dice «No calculable» y el código
-   del motivo (`insufficient_n`, `no_variance`, `insufficient_items`); nunca se imprime un número
-   inventado. Los distractores llegan como `{option_id, count, share}` sin etiqueta: la UI usa
+   respuestas contabilizadas. `difficulty` es la proporción de acierto `p` que devuelve la API
+   (menor = más difícil), no `1 − p`. Si la API devuelve `null`, la celda dice «No calculable» y el
+   código del motivo (`insufficient_n`, `no_variance`, `insufficient_items`); nunca se imprime un
+   número inventado. Los distractores llegan como `{option_id, count, share}` sin etiqueta: la UI usa
    A/B/C en el orden declarado, muestra el conteo y el porcentaje en una barra y deja el id en el
    `title`. El bloque de confiabilidad informa alfa, `K` y `n` con la misma regla y advierte que el
    alfa no prueba validez. Una discriminación negativa se marca para revisión; la UI no afirma que
@@ -479,11 +480,14 @@ automáticamente.
    .../gradebook/export?period=&group=`), sin enlace público, y el período es obligatorio en la
    API. El texto explica que el servidor filtra por institución, grupo y período y que cada celda
    sale con protección de fórmulas para que una hoja de cálculo no ejecute el contenido.
-4. **Repaso.** Toma los ítems difíciles de la vista de analítica (bandera `hard` del servidor,
-   acierto de 35 % o menos o dificultad de 0.65 o más), exige al menos un ítem y una confirmación
-   explícita, y crea un borrador con `POST .../assignments/{aid}/review-draft` y `{item_ids}`. La
-   respuesta sólo trae `draft_id`, `review_draft_id` e `item_count`: la UI muestra el borrador, su
-   estado no publicado y los ítems elegidos, y declara que no incluye claves de respuesta y que no
+4. **Repaso.** Toma los ítems difíciles de la vista de analítica: la bandera `hard` del servidor
+   o una dificultad (`p`) de 0.35 o menos. La comparación va en la dirección del índice, así que un
+   ítem con 75 % de acierto (`difficulty` 0.75) no se ofrece. Exige al menos un ítem y una
+   confirmación explícita, y crea un borrador con `POST .../assignments/{aid}/review-draft` y
+   `{item_ids}`. La respuesta trae `draft_id`, `review_draft_id`, `item_count` e `item_ids` (nunca
+   claves): la UI muestra el borrador, su estado no publicado, el conteo y cada ítem incluido con
+   su posición y tipo. Si una versión anterior del servidor omite `item_ids`, cae a los ítems que
+   el docente eligió y nunca inventa una lista. Declara que no incluye claves de respuesta y que no
    se publicó nada.
 
 **Roles.** La administración crea y publica políticas y también registra entradas; docencia
@@ -502,15 +506,16 @@ analítica ni del libro.
 `student_id`, `period_label`, `category`, `source`, `assignment_id`, `attempt_id`, `label`,
 `points`, `max_points`, `status`, `supersedes_id`, `created_at`) y `totals[]` (`student_id`,
 `external_id`, `first_name`, `last_name`, `weighted`, `final`, `pending`, `absent`, `confirmed`).
-Borrador de repaso: `draft_id`, `review_draft_id`, `item_count`. Los nombres de estudiante del
-libro salen de la nómina del grupo porque la entrada no los repite.
+Borrador de repaso: `draft_id`, `review_draft_id`, `item_count`, `item_ids`. Los nombres de
+estudiante del libro salen de la nómina del grupo porque la entrada no los repite.
 
 `tests/f6-analytics.spec.ts` cubre con `page.route` las formas anteriores: tabla de analítica con
 `n`, acierto, dificultad y una discriminación `null` con su motivo, barra de distractores por
-`share` y bloque de confiabilidad con la advertencia de validez; creación de una política por
+`share` y bloque de confiabilidad con la advertencia de validez; la regresión de repaso que sólo
+ofrece ítems difíciles (bandera `hard` o `difficulty` 0.20) y excluye uno con 75 % de acierto; creación de una política por
 administración con validación de pesos que deben sumar 100, edición de borrador por `PATCH` y
 publicación con confirmación; estados ausente, pendiente y cero confirmado separados; totales por
 estudiante con 7.40 y pendientes o ausentes informados aparte; exportación CSV con período y grupo
-en la consulta; creación del borrador de repaso con `item_ids`, id devuelto y ausencia de claves y
-de publicación; modo de sólo lectura de dirección; y registro manual de una entrada con estado
+en la consulta; creación del borrador de repaso con `item_ids`, ids devueltos y ausencia de claves
+y de publicación; modo de sólo lectura de dirección; y registro manual de una entrada con estado
 pendiente. No prueba la base de datos, el alfa real, las cookies ni la autorización del servidor.

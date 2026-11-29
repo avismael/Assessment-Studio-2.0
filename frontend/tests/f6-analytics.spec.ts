@@ -116,7 +116,8 @@ const analyticsItems: MockAnalyticsItem[] = [
       { option_id: "o1", count: 4, share: 0.4 },
       { option_id: "o2", count: 6, share: 0.6 },
     ],
-    difficulty: 0.2,
+    // difficulty is the achievement proportion p: 0.80 means easy.
+    difficulty: 0.8,
     discrimination: 0.45,
     flags: [],
     reason: null,
@@ -127,10 +128,10 @@ const analyticsItems: MockAnalyticsItem[] = [
     type: "short_answer",
     max_points: "2.00",
     correct_rate: 0.25,
-    partial_rate: 0.5,
+    partial_rate: 0.25,
     answered: 8,
     distractors: null,
-    difficulty: 0.75,
+    difficulty: 0.25,
     discrimination: null,
     flags: ["hard"],
     reason: "insufficient_n",
@@ -140,14 +141,30 @@ const analyticsItems: MockAnalyticsItem[] = [
     position: 2,
     type: "multiple_choice",
     max_points: "2.00",
-    correct_rate: 0.3,
-    partial_rate: 0.45,
+    correct_rate: 0.75,
+    partial_rate: 0.75,
     answered: 10,
     distractors: [{ option_id: "o3", count: 3, share: 0.3 }],
-    difficulty: 0.7,
+    // 75 % of the attempts answered correctly: not a hard item.
+    difficulty: 0.75,
     discrimination: null,
-    flags: ["hard"],
+    flags: [],
     reason: "no_variance",
+  },
+  {
+    item_id: "i4",
+    position: 3,
+    type: "true_false",
+    max_points: "1.00",
+    correct_rate: 0.2,
+    partial_rate: 0.2,
+    answered: 10,
+    distractors: null,
+    // Hard by the 35 % threshold even without the server flag.
+    difficulty: 0.2,
+    discrimination: 0.1,
+    flags: [],
+    reason: null,
   },
 ];
 
@@ -524,6 +541,7 @@ async function mockApi(page: Page, options: MockOptions = {}): Promise<MockApi> 
             draft_id: "assess-draft-1",
             review_draft_id: "review-draft-1",
             item_count: itemIds.length,
+            item_ids: itemIds,
           },
           201,
         ),
@@ -669,6 +687,13 @@ test("policy creation validates that weights sum 100, edits a draft and publishe
   ).toBeVisible();
   await page.getByRole("button", { name: "Confirmar publicación" }).click();
 
+  await expect
+    .poll(() =>
+      api.calls.filter(
+        (call) => call.method === "POST" && call.path.endsWith("/publish"),
+      ).length,
+    )
+    .toBe(1);
   const publish = api.calls.find(
     (call) => call.method === "POST" && call.path.endsWith("/publish"),
   );
@@ -773,7 +798,7 @@ test("review draft is created from hard items without keys or publication", asyn
 
   await expect(page.getByText(/no se copian claves de respuesta/i)).toBeVisible();
   await page.getByRole("checkbox", { name: /Ítem 2/ }).check();
-  await page.getByRole("checkbox", { name: /Ítem 3/ }).check();
+  await page.getByRole("checkbox", { name: /Ítem 4/ }).check();
   await page
     .getByRole("checkbox", { name: /Entiendo que se crea un borrador nuevo y no se publica nada/i })
     .check();
@@ -783,12 +808,16 @@ test("review draft is created from hard items without keys or publication", asyn
     (call) => call.method === "POST" && call.path.endsWith("/review-draft"),
   );
   expect(created?.csrf).toBe(csrf);
-  expect(created?.body).toEqual({ item_ids: ["i2", "i3"] });
+  expect(created?.body).toEqual({ item_ids: ["i2", "i4"] });
 
   const result = page.getByRole("region", { name: "Borrador de repaso" });
   await expect(result).toContainText("assess-draft-1");
   await expect(result).toContainText("Borrador");
   await expect(result).toContainText("2 ítem(s)");
+  const referenced = result.getByRole("list", { name: "Ítems incluidos en el borrador" });
+  await expect(referenced.getByRole("listitem")).toHaveCount(2);
+  await expect(referenced).toContainText("Ítem 2");
+  await expect(referenced).toContainText("Ítem 4");
   await expect(result).toContainText(/no incluye claves de respuesta/i);
   await expect(result).toContainText(/No se publicó nada/i);
 
@@ -796,6 +825,29 @@ test("review draft is created from hard items without keys or publication", asyn
     (call) => call.method === "POST" && call.path.endsWith("/publish"),
   );
   expect(published).toHaveLength(0);
+});
+
+test("repaso offers only hard items and never an item with a high achievement proportion", async ({
+  page,
+}) => {
+  await mockApi(page, { seedPolicies: true, seedEntries: true });
+  await openWorkspace(page);
+
+  const multipleChoice = page.getByRole("row").filter({ hasText: "Selección múltiple" });
+  await expect(multipleChoice).toContainText("75 %");
+  await expect(multipleChoice).toContainText("0.75");
+  const itemsPanel = page.getByRole("region", { name: "Indicadores por ítem" });
+  await expect(itemsPanel).toContainText(/dificultad es la proporción de acierto/i);
+  await expect(page.getByText(/0\.35 o menos también marca/i)).toBeVisible();
+
+  await openTab(page, "Repaso");
+
+  const list = page.getByRole("region", { name: "Ítems difíciles de esta vista" });
+  await expect(list.getByRole("checkbox", { name: /Ítem 1/ })).toHaveCount(0);
+  await expect(list.getByRole("checkbox", { name: /Ítem 3/ })).toHaveCount(0);
+  await expect(list.getByRole("checkbox", { name: /Ítem 2/ })).toBeVisible();
+  await expect(list.getByRole("checkbox", { name: /Ítem 4/ })).toBeVisible();
+  await expect(page.getByText(/un ítem con 75 % de acierto no es difícil/i)).toBeVisible();
 });
 
 test("director reads analytics and exports but gets no policy or entry actions", async ({

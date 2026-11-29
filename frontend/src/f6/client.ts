@@ -302,13 +302,15 @@ export interface AnalyticsCounts {
   missing: number;
 }
 
-/** One option of a choice item with its count and share of answers. */
+/**
+ * One option of a choice item with its count and share of answers. The API
+ * sends only `option_id`, `count` and `share`: the UI labels options A/B/C in
+ * the declared order and keeps the id in the `title`.
+ */
 export interface DistractorCount {
   option_id: string;
-  /** Declared label when the API sends one; empty otherwise (the UI uses A/B/C). */
-  label: string;
   count: number;
-  /** Ratio (0–1) or percentage, exactly as the API sent it; `null` when absent. */
+  /** `share` (0–1) as sent by the API; `null` when absent. */
   rate: number | null;
 }
 
@@ -339,7 +341,6 @@ export interface AnalyticsView {
   assignment_id: string;
   assignment_code: string;
   policy: OfficialPolicy;
-  attempt_id: string | null;
   n: AnalyticsCounts;
   items: AnalyticsItem[];
   reliability: Reliability;
@@ -347,7 +348,7 @@ export interface AnalyticsView {
 }
 
 function normalizeDistractor(value: unknown): DistractorCount | null {
-  if (typeof value === "string") return { option_id: value, label: "", count: 0, rate: null };
+  if (typeof value === "string") return { option_id: value, count: 0, rate: null };
   const record = asRecord(value);
   if (!record) return null;
   const optionId =
@@ -357,9 +358,8 @@ function normalizeDistractor(value: unknown): DistractorCount | null {
   if (!optionId) return null;
   return {
     option_id: optionId,
-    label: textField(record, "label"),
     count: intField(record, "count"),
-    rate: numberOf(record.rate ?? record.share ?? record.percent),
+    rate: numberOf(record.share ?? record.rate),
   };
 }
 
@@ -377,7 +377,7 @@ function normalizeDistractors(value: unknown): DistractorCount[] {
     const numeric = numberOf(count);
     return numeric === null
       ? []
-      : [{ option_id: optionId, label: "", count: Math.trunc(numeric), rate: null }];
+      : [{ option_id: optionId, count: Math.trunc(numeric), rate: null }];
   });
 }
 
@@ -446,7 +446,6 @@ export async function readAnalytics(
       ? textField(assignmentRecord, "code")
       : textField(record, "assignment_code"),
     policy: isOfficialPolicy(declaredPolicy) ? declaredPolicy : query.policy,
-    attempt_id: nullableText(record, "attempt_id") ?? nullableText(record, "attempt"),
     n: {
       eligible: intField(counts, "eligible"),
       answered: intField(counts, "answered"),
@@ -830,6 +829,8 @@ export interface ReviewDraft {
   /** Id of the review-draft record that links it to the assignment. */
   review_id: string | null;
   item_count: number;
+  /** Item ids the draft references, when the API returns them; never the keys. */
+  item_ids: string[];
 }
 
 function normalizeReviewDraft(raw: unknown): ReviewDraft {
@@ -838,6 +839,7 @@ function normalizeReviewDraft(raw: unknown): ReviewDraft {
     id: textField(record, "draft_id", textField(record, "id")),
     review_id: nullableText(record, "review_draft_id") ?? nullableText(record, "review_id"),
     item_count: intField(record, "item_count"),
+    item_ids: stringList(record.item_ids),
   };
 }
 

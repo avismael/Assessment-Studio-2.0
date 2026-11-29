@@ -14,14 +14,16 @@ import { createReviewDraft, formatRate, questionTypeLabel } from "./client";
 import type { AnalyticsItem, AnalyticsView, ReviewDraft } from "./client";
 import { EmptyState, F6Alert, Note, Panel, StatusLine } from "./shared";
 
-const HARD_DIFFICULTY = 0.65;
-const HARD_CORRECT_RATE = 0.35;
+/**
+ * `difficulty` is the achievement proportion (`p`): the API sets the `hard` flag
+ * when it is below 0.35, so a high value means an easy item. Both signals are
+ * read in that direction; the UI never inverts the index.
+ */
+const HARD_DIFFICULTY_MAX = 0.35;
 
-/** A hard item is flagged by the backend or falls under the reference threshold. */
 export function isHardItem(item: AnalyticsItem): boolean {
-  if (item.flags.includes("hard") || item.flags.includes("difficult")) return true;
-  if (item.correct_rate !== null && item.correct_rate <= HARD_CORRECT_RATE) return true;
-  return item.difficulty !== null && item.difficulty >= HARD_DIFFICULTY;
+  if (item.flags.includes("hard")) return true;
+  return item.difficulty !== null && item.difficulty <= HARD_DIFFICULTY_MAX;
 }
 
 interface ReviewPanelProps {
@@ -43,6 +45,17 @@ export function ReviewPanel({ tenantId, assignment, analytics, canCreate }: Revi
 
   const hardItems = (analytics?.items ?? []).filter(isHardItem);
   const ready = canCreate && selected.length > 0 && confirmed && !busy;
+  const analyticsById = new Map(
+    (analytics?.items ?? []).map((item) => [item.item_id, item]),
+  );
+  /**
+   * The API returns the item ids it stored; if an older build omits them, fall
+   * back to the items the teacher picked, never to an invented list.
+   */
+  const referencedIds =
+    draft && draft.item_ids.length > 0
+      ? draft.item_ids
+      : draftItems.map((item) => item.item_id);
 
   function toggle(itemId: string) {
     setSelected((current) =>
@@ -95,7 +108,7 @@ export function ReviewPanel({ tenantId, assignment, analytics, canCreate }: Revi
       <Panel
         id="f6-review-items"
         title="Ítems difíciles de esta vista"
-        description="Se marcan los ítems con bandera del servidor o con acierto de 35 % o menos. La decisión de reutilizarlos es del docente."
+        description="Se marcan los ítems con la bandera «hard» del servidor o con dificultad (proporción de acierto) de 35 % o menos: un ítem con 75 % de acierto no es difícil."
       >
         {analytics === null ? (
           <EmptyState>
@@ -191,15 +204,26 @@ export function ReviewPanel({ tenantId, assignment, analytics, canCreate }: Revi
               Borrador <strong>{draft.id}</strong> · estado <strong>Borrador (no publicado)</strong>{" "}
               · {draft.item_count} ítem(s) de la versión actual.
             </p>
-            {draftItems.length > 0 ? (
+            {referencedIds.length > 0 ? (
               <div className="space-y-1">
-                <p className="text-sm font-semibold">Ítems referenciados por su versión:</p>
-                <ul className="list-disc space-y-1 ps-6 text-sm">
-                  {draftItems.map((item) => (
-                    <li key={item.item_id}>
-                      Ítem {item.position + 1} · {questionTypeLabel(item.type)}
-                    </li>
-                  ))}
+                <p className="text-sm font-semibold">
+                  Ítems incluidos en el borrador, por su versión:
+                </p>
+                <ul
+                  aria-label="Ítems incluidos en el borrador"
+                  className="list-disc space-y-1 ps-6 text-sm"
+                >
+                  {referencedIds.map((itemId) => {
+                    const item = analyticsById.get(itemId);
+                    return (
+                      <li key={itemId}>
+                        {item
+                          ? `Ítem ${item.position + 1} · ${questionTypeLabel(item.type)}`
+                          : "Ítem de la versión"}{" "}
+                        <span className="font-mono text-xs text-base-content/70">{itemId}</span>
+                      </li>
+                    );
+                  })}
                 </ul>
               </div>
             ) : null}

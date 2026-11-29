@@ -131,7 +131,7 @@ function Distractors({ item }: { item: AnalyticsItem }) {
             <li key={distractor.option_id} className="space-y-1">
               <div className="flex flex-wrap items-baseline justify-between gap-2 text-sm">
                 <span className="font-mono font-semibold" title={distractor.option_id}>
-                  {distractor.label || letter}
+                  {letter}
                 </span>
                 <span>
                   {distractor.count} respuestas
@@ -143,7 +143,7 @@ function Distractors({ item }: { item: AnalyticsItem }) {
                   className="progress progress-primary w-full"
                   value={Math.round(percent * 10) / 10}
                   max={100}
-                  aria-label={`Opción ${distractor.label || letter}: ${rate ?? ""}`}
+                  aria-label={`Opción ${letter}: ${rate ?? ""}`}
                 />
               )}
             </li>
@@ -372,8 +372,8 @@ export function AnalyticsPanel({
 
       {analytics && analytics.items.length > 0 ? (
         <p className="text-sm text-base-content/70">
-          Dificultad mostrada como proporción: 0.65 o más también marca el ítem como difícil para la
-          pestaña «Repaso».
+          Dificultad es la proporción de acierto: 0.35 o menos también marca el ítem como difícil
+          para la pestaña «Repaso».
         </p>
       ) : null}
     </section>
