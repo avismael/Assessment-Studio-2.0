@@ -49,6 +49,7 @@ USERS = {
 STUDENTS = (
     (UUID("80000000-0000-4000-8000-000000000001"), "00123", "Ana", "Lopez"),
     (UUID("80000000-0000-4000-8000-000000000002"), "00124", "Luis", "Perez"),
+    (UUID("80000000-0000-4000-8000-000000000003"), "00125", "Carlos", "Mejia"),
 )
 
 F2_QUESTION_BASE = "91000000"
@@ -66,7 +67,22 @@ F2_DURATION_SECONDS = 3600
 F2_MAX_ATTEMPTS = 2
 
 # Synthetic PINs of 12 URL-safe characters; only their digests are stored.
-F2_PINS = {"00123": "DemoAna2026x", "00124": "DemoLuis2026"}
+F2_PINS = {
+    "00123": "DemoAna2026x",
+    "00124": "DemoLuis2026",
+    "00125": "DemoCarlos26",
+}
+
+F3_ATTEMPT = UUID("9b000000-0000-4000-8000-000000000001")
+F3_ATTEMPT_ITEM_BASE = "9c000000"
+F3_ANSWER_BASE = "9d000000"
+F3_EVENT_BASE = "9e000000"
+F3_INCIDENT_BASE = "9f000000"
+F3_MESSAGE = UUID("a0000000-0000-4000-8000-000000000001")
+F3_MESSAGE_TEXT = (
+    "Si se corta la conexión, tus respuestas ya guardadas se conservan. "
+    "Volvé a entrar con tu PIN y seguí donde estabas."
+)
 
 
 def demo_id(base: str, index: int) -> UUID:
@@ -620,6 +636,174 @@ def main() -> None:
                         "received_at": submitted_at,
                     },
                 )
+
+            # F3 live support: an active attempt, technical incidents and a
+            # message so the panel has real state to supervise.
+            carlos = enrollments["00125"]
+            active_started_at = seeded_at - timedelta(minutes=20)
+            conn.execute(
+                text("""
+                    INSERT INTO attempts
+                        (id, tenant_id, assignment_id, enrollment_id, student_id,
+                         attempt_no, status, started_at, deadline_at,
+                         submitted_at, last_seen_at)
+                    VALUES
+                        (:id, :tenant, :assignment, :enrollment, :student, 1,
+                         'active', :started_at, :deadline_at, NULL, :last_seen)
+                    ON CONFLICT (id) DO NOTHING
+                """),
+                {
+                    "id": F3_ATTEMPT,
+                    "tenant": NORTH,
+                    "assignment": F2_ASSIGNMENT,
+                    "enrollment": carlos.enrollment_id,
+                    "student": carlos.student_id,
+                    "started_at": active_started_at,
+                    "deadline_at": deadline(
+                        active_started_at, F2_DURATION_SECONDS, ends_at, None
+                    ),
+                    "last_seen": seeded_at - timedelta(seconds=30),
+                },
+            )
+            for position, question in enumerate(F2_QUESTIONS):
+                item_id = demo_id(F3_ATTEMPT_ITEM_BASE, position + 1)
+                conn.execute(
+                    text("""
+                        INSERT INTO attempt_items
+                            (id, tenant_id, attempt_id, question_version_id,
+                             position, max_points)
+                        VALUES (:id, :tenant, :attempt, :question_version,
+                                :position, CAST(:max_points AS numeric(6, 2)))
+                        ON CONFLICT (id) DO NOTHING
+                    """),
+                    {
+                        "id": item_id,
+                        "tenant": NORTH,
+                        "attempt": F3_ATTEMPT,
+                        "question_version": demo_id(
+                            F2_QUESTION_VERSION_BASE, position + 1
+                        ),
+                        "position": position,
+                        "max_points": question.points,
+                    },
+                )
+                if position >= 2:
+                    continue
+                conn.execute(
+                    text("""
+                        INSERT INTO answers
+                            (id, tenant_id, attempt_item_id, response, revision,
+                             server_received_at, updated_at)
+                        VALUES
+                            (:id, :tenant, :item, CAST(:response AS jsonb), 1,
+                             :received_at, :received_at)
+                        ON CONFLICT (attempt_item_id) DO NOTHING
+                    """),
+                    {
+                        "id": demo_id(F3_ANSWER_BASE, position + 1),
+                        "tenant": NORTH,
+                        "item": item_id,
+                        "response": json_dumps(
+                            F2_ANSWERS[position], ensure_ascii=False
+                        ),
+                        "received_at": seeded_at - timedelta(minutes=15),
+                    },
+                )
+
+            focus_incident = demo_id(F3_INCIDENT_BASE, 1)
+            connection_incident = demo_id(F3_INCIDENT_BASE, 2)
+            conn.execute(
+                text("""
+                    INSERT INTO incidents
+                        (id, tenant_id, attempt_id, kind, severity,
+                         first_occurred_at, last_occurred_at, occurrences, state)
+                    VALUES
+                        (:id, :tenant, :attempt, 'focus_lost', 'notice',
+                         :first_at, :last_at, 2, 'open')
+                    ON CONFLICT (id) DO NOTHING
+                """),
+                {
+                    "id": focus_incident,
+                    "tenant": NORTH,
+                    "attempt": F3_ATTEMPT,
+                    "first_at": seeded_at - timedelta(minutes=10),
+                    "last_at": seeded_at - timedelta(minutes=5),
+                },
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO incidents
+                        (id, tenant_id, attempt_id, kind, severity,
+                         first_occurred_at, last_occurred_at, occurrences, state,
+                         resolved_by, resolved_at, resolution_note)
+                    VALUES
+                        (:id, :tenant, :attempt, 'connection_lost', 'info',
+                         :at, :at, 1, 'resolved', :actor, :at,
+                         'Se restableció la conexión y el intento siguió sin '
+                         'perder respuestas.')
+                    ON CONFLICT (id) DO NOTHING
+                """),
+                {
+                    "id": connection_incident,
+                    "tenant": NORTH,
+                    "attempt": F3_ATTEMPT,
+                    "at": seeded_at - timedelta(minutes=8),
+                    "actor": USERS["teacher"][0],
+                },
+            )
+            for index, event_type in enumerate(
+                ("visibility_hidden", "visibility_hidden", "network_lost"), start=1
+            ):
+                conn.execute(
+                    text("""
+                        INSERT INTO attempt_events
+                            (id, tenant_id, attempt_id, event_uuid, type,
+                             occurred_at, received_at, payload)
+                        VALUES
+                            (:id, :tenant, :attempt, :event_uuid, :type,
+                             :occurred_at, :occurred_at, '{}'::jsonb)
+                        ON CONFLICT (tenant_id, attempt_id, event_uuid) DO NOTHING
+                    """),
+                    {
+                        "id": demo_id(F3_EVENT_BASE, index),
+                        "tenant": NORTH,
+                        "attempt": F3_ATTEMPT,
+                        "event_uuid": demo_id(F3_EVENT_BASE, index),
+                        "type": event_type,
+                        "occurred_at": seeded_at
+                        - timedelta(minutes=10 if index == 1 else 6),
+                    },
+                )
+            conn.execute(
+                text("""
+                    INSERT INTO attempt_messages
+                        (id, tenant_id, attempt_id, author_user_id, body,
+                         created_at, acknowledged_at)
+                    VALUES
+                        (:id, :tenant, :attempt, :author, :body, :created_at, NULL)
+                    ON CONFLICT (id) DO NOTHING
+                """),
+                {
+                    "id": F3_MESSAGE,
+                    "tenant": NORTH,
+                    "attempt": F3_ATTEMPT,
+                    "author": USERS["teacher"][0],
+                    "body": F3_MESSAGE_TEXT,
+                    "created_at": seeded_at - timedelta(minutes=3),
+                },
+            )
+            conn.execute(
+                text("""
+                    INSERT INTO assignment_sequences
+                        (tenant_id, assignment_id, last_sequence)
+                    VALUES (:tenant, :assignment, 4)
+                    ON CONFLICT (tenant_id, assignment_id) DO UPDATE
+                    SET last_sequence = GREATEST(
+                        assignment_sequences.last_sequence, EXCLUDED.last_sequence
+                    )
+                """),
+                {"tenant": NORTH, "assignment": F2_ASSIGNMENT},
+            )
     finally:
         engine.dispose()
 
@@ -644,6 +828,13 @@ def main() -> None:
         "Ana inicia un intento desde el portal estudiantil; Luis ya tiene un "
         "intento entregado listo para calificar."
     )
+    print("")
+    print("F3 · Soporte en vivo sobre la misma asignación.")
+    print(
+        "Carlos tiene un intento activo con dos respuestas, una incidencia "
+        "abierta (2 ocurrencias), una resuelta y un mensaje sin leer."
+    )
+    print("Abrí el panel en http://localhost:5173/app/f3 con la cuenta docente.")
 
 
 if __name__ == "__main__":
