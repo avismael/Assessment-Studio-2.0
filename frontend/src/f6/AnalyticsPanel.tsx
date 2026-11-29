@@ -312,7 +312,7 @@ export function AnalyticsPanel({
             <Panel
               id="f6-analytics-items"
               title="Indicadores por ítem"
-              description="Acierto y parcial se calculan sobre respuestas calificadas; dificultad es 1 − p y la discriminación es la correlación ítem-total corregida."
+              description="Acierto y parcial se calculan sobre respuestas calificadas; dificultad es la proporción de acierto (menor = más difícil) y la discriminación es la correlación ítem-total corregida."
             >
               <div className="overflow-x-auto">
                 <table className="table table-sm">
