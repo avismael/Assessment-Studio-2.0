@@ -170,7 +170,6 @@ export function AnalyticsWorkspace({ session }: { session: Session }) {
       <header className="space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <span className="badge badge-outline">Fase 6 · vista previa</span>
             <h1 id="f6-title" className="mt-3 text-3xl font-bold tracking-tight sm:text-4xl">
               Libro, analítica y repaso
             </h1>

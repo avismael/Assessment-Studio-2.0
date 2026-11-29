@@ -78,7 +78,6 @@ export function AcceptInvitation({
     return (
       <section aria-labelledby="accept-title" className="max-w-2xl space-y-6">
         <header>
-          <span className="badge badge-outline">Vista previa F1 · datos sintéticos</span>
           <h1
             id="accept-title"
             ref={headingRef}
@@ -105,7 +104,6 @@ export function AcceptInvitation({
     return (
       <section aria-labelledby="accept-title" className="max-w-2xl space-y-6">
         <header>
-          <span className="badge badge-outline">Vista previa F1 · datos sintéticos</span>
           <h1
             id="accept-title"
             ref={headingRef}
@@ -145,7 +143,6 @@ export function AcceptInvitation({
   return (
     <section aria-labelledby="accept-title" className="max-w-2xl space-y-6">
       <header>
-        <span className="badge badge-outline">Vista previa F1 · datos sintéticos</span>
         <h1
           id="accept-title"
           ref={headingRef}

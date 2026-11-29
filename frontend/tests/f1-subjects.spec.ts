@@ -47,7 +47,7 @@ async function mockApi(page: Page, roles: string[]) {
 async function openSubjects(page: Page, roles: string[]) {
   const calls = await mockApi(page, roles);
   await page.goto("/app");
-  const heading = page.getByRole("heading", { name: "Entrar a la demo F1" });
+  const heading = page.getByRole("heading", { name: "Iniciar sesión" });
   if (await heading.count()) {
     await page.getByLabel("Correo").fill("admin@demo.test");
     await page.getByLabel("Contraseña", { exact: true }).fill("synthetic-password");

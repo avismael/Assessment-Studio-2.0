@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { AttemptEventBuffer, attachAttemptSignals } from "../../f3/events";
 import type { EventBufferState } from "../../f3/events";
+import { SYNTHETIC_WARNING } from "../../demo";
 import { AccessForm } from "./AccessForm";
 import type { AccessValues } from "./AccessForm";
 import { AttemptPlayer } from "./AttemptPlayer";
@@ -876,7 +877,9 @@ function StudentPortalBody() {
         <section aria-labelledby="ready-heading" className="mx-auto max-w-2xl">
           <div className="card border border-base-300 bg-base-100">
             <div className="card-body gap-5">
-              <p className="badge badge-outline">Vista de demostración</p>
+              <div className="alert alert-warning alert-soft text-sm">
+                <p>{SYNTHETIC_WARNING}</p>
+              </div>
               <h1 id="ready-heading" className="text-3xl font-bold tracking-tight">
                 Hola, {grant.first_name} {grant.last_name}
               </h1>

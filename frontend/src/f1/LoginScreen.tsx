@@ -50,14 +50,12 @@ export function LoginScreen({
   return (
     <div className="space-y-8">
       <header className="max-w-3xl border-b border-base-300 pb-6">
-        <span className="badge badge-outline">Vista previa F1 · datos sintéticos</span>
-        <h1 className="mt-4 text-3xl font-bold tracking-tight sm:text-4xl">
-          Entrar a la demo F1
+        <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">
+          Iniciar sesión
         </h1>
         <p className="mt-3 max-w-prose leading-relaxed">
-          La demo usa una sesión de personal real contra la API local, pero con cuentas e
-          instituciones de ejemplo. Elegí una institución demo o pegá el UUID que imprime el
-          seed.
+          Entrá con una cuenta de personal contra la API configurada. Elegí una institución o pegá
+          el UUID que imprime el seed.
         </p>
       </header>
 
@@ -70,12 +68,12 @@ export function LoginScreen({
             <li>
               <p className="font-medium">Elegí la institución</p>
               <p className="text-sm leading-relaxed text-base-content/70">
-                Demo Norte o Demo Sur vienen del seed. Podés pegar otro UUID si la API usa una
-                institución distinta.
+                El selector ofrece las instituciones disponibles. Podés pegar otro identificador si la
+                API usa una institución distinta.
               </p>
             </li>
             <li>
-              <p className="font-medium">Usá una cuenta sintética</p>
+              <p className="font-medium">Usá tu cuenta de personal</p>
               <p className="text-sm leading-relaxed text-base-content/70">
                 Por ejemplo <span className="font-mono">admin@demo.test</span> para administración
                 o <span className="font-mono">docente@demo.test</span> para docencia.
@@ -85,7 +83,7 @@ export function LoginScreen({
               <p className="font-medium">Pegá la contraseña impresa</p>
               <p className="text-sm leading-relaxed text-base-content/70">
                 El script <span className="font-mono">scripts/seed_demo.py</span> imprime una
-                contraseña aleatoria. Esta vista no la guarda ni la escribe en el código.
+                contraseña aleatoria. El panel no la guarda ni la escribe en el código.
               </p>
             </li>
           </ol>
@@ -173,7 +171,7 @@ export function LoginScreen({
                 >
                   {DEMO_TENANTS.map((tenant) => (
                     <option key={tenant.id} value={tenant.id}>
-                      {tenant.label} · {tenant.slug}
+                      {tenant.label}
                     </option>
                   ))}
                   <option value={MANUAL_TENANT}>Otra institución (UUID manual)</option>
@@ -197,8 +195,8 @@ export function LoginScreen({
                     aria-describedby="login-tenant-manual-hint"
                   />
                   <p id="login-tenant-manual-hint" className="label">
-                    Imita el formato UUID del seed; la API rechaza instituciones ajenas a la
-                    sesión.
+                    Usá el identificador completo de tu institución; la API rechaza instituciones
+                    ajenas a la sesión.
                   </p>
                 </div>
               ) : null}

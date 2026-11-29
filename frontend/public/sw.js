@@ -26,7 +26,7 @@ const STATIC_CACHE = `${CACHE_PREFIX}static-${CACHE_VERSION}`;
 const OFFLINE_URL = "/offline.html";
 
 /** Public routes that may be served offline. Nothing else is precached. */
-const SHELL_ROUTES = ["/", "/app", "/app/estudiante", "/guia", "/manifest.webmanifest"];
+const SHELL_ROUTES = ["/", "/app", "/app/estudiante", "/app/guia", "/manifest.webmanifest"];
 
 /** Same-origin prefixes that are never intercepted. */
 const UNTOUCHED_PREFIXES = ["/api/", "/ws/"];

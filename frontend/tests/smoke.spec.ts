@@ -10,17 +10,19 @@ test("navigation works by keyboard, direct URL and browser Back", async ({ page 
   await page.keyboard.press("Enter");
   await expect(page.getByRole("main")).toBeFocused();
 
-  await page.getByRole("link", { name: "Guía", exact: true }).click();
-  await expect(page).toHaveURL(/\/guia$/);
-  await expect(page.getByRole("heading", { name: "Guía de la base" })).toBeVisible();
+  await page.getByRole("link", { name: "Panel", exact: true }).click();
+  await expect(page).toHaveURL(/\/app$/);
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
   await expect(page.getByRole("main")).toBeFocused();
-  await expect(page.getByRole("link", { name: "Guía", exact: true })).toHaveAttribute("aria-current", "page");
+  await expect(page.getByRole("link", { name: "Panel", exact: true })).toHaveAttribute("aria-current", "page");
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(360);
 
   await page.reload();
-  await expect(page.getByRole("heading", { name: "Guía de la base" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "Prepará tus evaluaciones en un solo lugar." })).toBeVisible();
+  await expect(
+    page.getByRole("heading", { level: 1, name: /Preparar, aplicar y revisar/i }),
+  ).toBeVisible();
 });
 
 test("theme starts from the system and saves an explicit override", async ({ page }) => {
@@ -39,10 +41,10 @@ test("theme starts from the system and saves an explicit override", async ({ pag
   await expect(page.locator("body")).toHaveCSS("background-color", "rgb(241, 245, 249)");
 });
 
-test("demo pages pass the automated WCAG 2.2 AA smoke in both themes", async ({ page }) => {
+test("public pages pass the automated WCAG 2.2 AA smoke in both themes", async ({ page }) => {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
-    for (const route of ["/", "/guia"]) {
+    for (const route of ["/", "/app"]) {
       await page.goto(route);
       await expect(page.getByRole("navigation", { name: "Principal" })).toBeVisible();
       const { violations } = await new AxeBuilder({ page })

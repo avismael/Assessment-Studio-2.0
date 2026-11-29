@@ -7,18 +7,18 @@ import type {
 } from "./api";
 
 export const DEMO_TENANTS = [
-  { id: "00000000-0000-4000-8000-000000000001", slug: "demo-north", label: "Demo Norte" },
-  { id: "00000000-0000-4000-8000-000000000002", slug: "demo-south", label: "Demo Sur" },
+  { id: "00000000-0000-4000-8000-000000000001", slug: "demo-north", label: "Institución Norte" },
+  { id: "00000000-0000-4000-8000-000000000002", slug: "demo-south", label: "Institución Sur" },
 ] as const;
 
 export const MANUAL_TENANT = "manual";
 
 export const SYNTHETIC_WARNING =
-  "Datos sintéticos. Esta vista previa no es producción y no contiene información de estudiantes reales.";
+  "Este entorno usa datos de ejemplo y no contiene información de estudiantes reales.";
 
 export function tenantLabel(tenantId: string): string {
   const demo = DEMO_TENANTS.find((tenant) => tenant.id === tenantId);
-  return demo ? `${demo.label} (${demo.slug})` : `Institución ${tenantId.slice(0, 8)}…`;
+  return demo ? demo.label : `Institución ${tenantId.slice(0, 8)}…`;
 }
 
 const uuidPattern =
