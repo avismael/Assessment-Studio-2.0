@@ -7,17 +7,34 @@ from sqlalchemy.engine import Engine, make_url
 from sqlalchemy.exc import ArgumentError
 
 from app.academics.api import router as academics_router
+from app.ai.api import router as ai_router
+from app.ai.providers import provider_from_env
 from app.assessments.api import router as assessments_router
 from app.attempts.api import router as attempts_router
 from app.auth.api import router as staff_router
 from app.auth.domain import fresh_token, hash_password
 from app.grading.api import router as grading_router
 from app.health import router as health_router
+from app.library.api import router as library_router
 from app.questions.api import router as questions_router
 from app.support.api import router as support_router
 from app.support.api import ws_router as support_ws_router
 from app.support.hub import Hub
 from app.tenancy.api import router as tenancy_router
+
+
+def configured_timeout() -> float:
+    try:
+        return max(0.001, float(environ.get("AI_JOB_TIMEOUT_SECONDS", "5")))
+    except ValueError:
+        return 5.0
+
+
+def configured_quota() -> int:
+    try:
+        return max(0, int(environ.get("AI_DAILY_JOB_QUOTA", "50")))
+    except ValueError:
+        return 50
 
 
 def configured_staff_engine(configured_url: str | None) -> Engine | None:
@@ -62,12 +79,17 @@ def create_app(
     app.state.auth_engine = None
     app.state.auth_origin = None
     app.state.support_hub = Hub()
+    app.state.ai_provider = provider_from_env()
+    app.state.ai_timeout_seconds = configured_timeout()
+    app.state.ai_daily_job_quota = configured_quota()
     app.include_router(health_router)
     app.include_router(staff_router)
     app.include_router(academics_router)
+    app.include_router(ai_router)
     app.include_router(assessments_router)
     app.include_router(attempts_router)
     app.include_router(grading_router)
+    app.include_router(library_router)
     app.include_router(questions_router)
     app.include_router(support_router)
     app.include_router(support_ws_router)

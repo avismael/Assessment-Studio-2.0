@@ -583,3 +583,108 @@ Ningún endpoint devuelve claves de respuesta.
 Verificación con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_seed_demo.py` migra un esquema nuevo, corre
 el seed dos veces y comprueba conteos, PINs, ventana, intento e idempotencia.
+
+## IA adaptativa y biblioteca curada · F4
+
+La revisión `0013_ai_library` añade `ai_jobs`, `ai_candidates`,
+`library_items` y `ai_quota_usage`. La IA es opcional: por defecto el
+proveedor está deshabilitado y ningún flujo de rendir, entregar o calificar
+depende de ella.
+
+### Proveedor y configuración
+
+`AIProvider` expone `generate_items` y `suggest_grade`. En F4 existen solo dos
+adaptadores locales: `disabled` (por defecto) y `synthetic` (determinista, sin
+red). Un proveedor real es un adaptador de servidor y configuración, nunca un
+cambio de contrato; las claves viven solo en el backend y no se guardan,
+devuelven ni registran. Variables de entorno:
+
+| Variable | Valor por defecto | Efecto |
+|---|---|---|
+| `AI_PROVIDER` | `disabled` | `disabled` falla con `provider_disabled`; `synthetic` genera salida local; cualquier otro valor se trata como deshabilitado. |
+| `AI_JOB_TIMEOUT_SECONDS` | `5` | Presupuesto de reloj para el proveedor; al excederse el job falla con `timeout`. |
+| `AI_DAILY_JOB_QUOTA` | `50` | Jobs por institución y día UTC; al agotarse responde `429 ai_quota_exceeded` con `Retry-After`. |
+
+El trabajo se ejecuta dentro de la petición y siempre persiste
+`queued → running → succeeded|failed|cancelled`, con intentos, latencia y un
+resumen saneado de la solicitud. La cola real con worker llega en F7.
+
+### Jobs
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /ai/jobs` | Docente; `Origin` y CSRF. Devuelve `202` con `id`, `kind`, `status` y `created_at`. |
+| `GET /ai/jobs` | Docente ve los propios; administrador y dirección, todos. Últimos 50, más nuevos primero; filtros `kind`, `status`, `limit`. |
+| `GET /ai/jobs/{id}` | Mismo alcance. Docente propietario recibe `request`; administrador y dirección nunca reciben la solicitud ni la respuesta del estudiante. |
+| `POST /ai/jobs/{id}/cancel` | Docente propietario; `409 job_finished` si ya terminó. |
+
+Cuerpos: `{"kind": "generate_items", "request": {...}}` o
+`{"kind": "suggest_grade", "request": {"stem", "criteria": [{"criterion_id",
+"description", "max_points"}], "answer"}}`. La generación acepta `topic`
+(obligatorio), `instructions`, `level`, `subject`, `subject_id`, `bloom`,
+`difficulty`, `count` (1–10), `types`, `language` y `points`; un campo extra o
+un texto fuera de límite devuelve `422 invalid_request` sin crear job ni
+consumir cuota. Los textos se tratan como datos: se eliminan caracteres de
+control, se recortan espacios y nunca se interpretan como instrucciones.
+Tampoco se guardan claves, tokens ni datos personales.
+
+Códigos de error persistidos: `provider_disabled`, `timeout`, `invalid_output`
+(la generación no pasó el validador de preguntas), `invalid_suggestion` (rúbrica
+inválida) e `invalid_request`. Una salida inválida no crea candidatos.
+
+### Candidatos
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /ai/jobs/{id}/candidates` | Docente propietario recibe `payload` con `answer_key`; administrador y dirección, el mismo `payload` sin `answer_key`. |
+| `PATCH /ai/candidates/{id}` | Docente propietario, solo en `proposed`; revalida y marca `edited`. |
+| `POST /ai/candidates/{id}/accept` | Docente propietario. Crea una pregunta y su versión 1 con el docente como autor, en una sola transacción, y deja auditoría. |
+| `POST /ai/candidates/{id}/reject` | Docente propietario; `rationale` de 1–500. |
+
+Aceptar con `{"payload": ...}` usa el contenido editado; sin cuerpo usa el
+candidato guardado. La materia sale de `subject_id` del job o del cuerpo de
+aceptación. Un `payload` inválido devuelve `422 invalid_question` sin escribir
+pregunta, versión ni auditoría. Un candidato ya decidido devuelve
+`409 candidate_decided`. Aceptar nunca publica un examen: solo agrega una
+versión normal al banco.
+
+### Sugerencia de rúbrica (T06)
+
+El resultado es `{"criteria": [{"criterion_id", "points", "justification",
+"uncertainty"}], "total_points", "total_max"}`, con puntos en cadena de dos
+decimales. El servidor recalcula los totales y falla el job con
+`invalid_suggestion` si un criterio supera su máximo, si falta un criterio o su
+justificación, si aparece un `criterion_id` desconocido o duplicado, si la
+incertidumbre no es `low|medium|high`, o si un total reportado supera el total
+de la rúbrica. Ningún job escribe `grade_revisions`: la nota final siempre la
+aplica el docente con `POST /answers/{id}/grade`.
+
+### Biblioteca curada
+
+Estados `draft → in_review → approved | rejected`. El autor edita su borrador y
+lo envía; solo curaduría aprueba o rechaza (rechazar exige nota). Aprobar o
+rechazar registra revisor y auditoría; una transición inválida devuelve
+`409 invalid_transition`.
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /library` | Docente; valida con el validador de preguntas y crea un `draft`. |
+| `PATCH /library/{id}` | Autor o curador, solo en `draft`; cuerpo parcial, revalidado completo. |
+| `POST /library/{id}/submit` | Autor o curador; pasa a `in_review`. |
+| `POST /library/{id}/approve` | Solo curador; nota opcional. |
+| `POST /library/{id}/reject` | Solo curador; `note` obligatoria de 1–500. |
+| `GET /library` | Personal: ítems aprobados para todos; autor y curaduría ven además sus borradores. Filtros `subject_id` y `status`. |
+| `POST /library/{id}/import-into-bank` | Docente; solo ítems aprobados. Crea la pregunta y versión con la materia del ítem y atribución. |
+
+`answer_key` se omite de toda proyección que no sea el autor o curaduría.
+Importar agrega la etiqueta `biblioteca` cuando hay espacio y guarda
+`library_item_id`, `source` y `license` en el metadato de auditoría. Otra
+institución devuelve `404`; supervisión y comité solo leen ítems aprobados sin
+claves; estudiantes no tienen acceso a la biblioteca.
+
+Limitaciones de F4: el proveedor real, la cola con worker, reintentos acotados y
+el cortacircuitos quedan para fases posteriores; el timeout se aplica por
+petición. No se usa IA para integridad, sanciones ni rasgos personales.
+
+Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_ai_migration.py tests/test_ai_jobs.py tests/test_ai_candidates.py tests/test_ai_grading.py tests/test_ai_injection.py tests/test_library_api.py`.
