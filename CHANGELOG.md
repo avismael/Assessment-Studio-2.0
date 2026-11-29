@@ -47,6 +47,10 @@
 - F7: adaptador de Classroom deshabilitado por defecto con vista previa de un solo uso, confirmación explícita y T12 con exportación manual.
 - F7: script de carga reproducible (50 usuarios medidos: 954 solicitudes, 0 % errores, p95 272 ms) y respaldo/restauración con hashes idénticos; runbook operativo.
 - F7 completada en código: **503 pruebas backend** y **189 Playwright**. Pendientes: cargas 100/350 en staging, restauración en staging, OAuth real y autorización de producción.
+- Producción: cabeceras de seguridad en el proxy y en la API, CSP propia por capa, HSTS en el terminador TLS y `server_tokens off`.
+- Producción: límites por cliente real detrás de un proxy confiable (`TRUSTED_PROXY_IPS`), validación de arranque que falla con origen HTTP, base ausente o cámara/evidencia activas.
+- Producción: `compose.prod.yaml` con base sin puerto público, límites, rotación de logs, healthchecks, respaldo por perfil `ops` e imagen web sin privilegios; proxy de WebSocket y `/health`, `/ready`, `/metrics` accesibles por el ingress.
+- Producción: alta deliberada de la primera institución con `CREATE_TENANT_IN_PRODUCTION=1`; checklist y runbook actualizados. Smoke local real sobre TLS con login, cookie `__Host-`, cabeceras y WebSocket.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.

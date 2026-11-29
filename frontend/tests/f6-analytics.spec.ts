@@ -804,6 +804,14 @@ test("review draft is created from hard items without keys or publication", asyn
     .check();
   await page.getByRole("button", { name: "Crear borrador de repaso" }).click();
 
+  await expect
+    .poll(
+      () =>
+        api.calls.filter(
+          (call) => call.method === "POST" && call.path.endsWith("/review-draft"),
+        ).length,
+    )
+    .toBe(1);
   const created = api.calls.find(
     (call) => call.method === "POST" && call.path.endsWith("/review-draft"),
   );
@@ -821,10 +829,11 @@ test("review draft is created from hard items without keys or publication", asyn
   await expect(result).toContainText(/no incluye claves de respuesta/i);
   await expect(result).toContainText(/No se publicó nada/i);
 
-  const published = api.calls.filter(
-    (call) => call.method === "POST" && call.path.endsWith("/publish"),
-  );
-  expect(published).toHaveLength(0);
+  expect(
+    api.calls.filter(
+      (call) => call.method === "POST" && call.path.endsWith("/publish"),
+    ),
+  ).toHaveLength(0);
 });
 
 test("repaso offers only hard items and never an item with a high achievement proportion", async ({

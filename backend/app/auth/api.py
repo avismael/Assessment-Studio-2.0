@@ -18,6 +18,7 @@ from app.auth.domain import (
     session_digest,
     verify_password,
 )
+from app.observability.clientip import client_ip
 
 COOKIE = "__Host-staff_session"
 
@@ -145,7 +146,7 @@ router = APIRouter(
 def login(data: LoginInput, request: Request, response: Response) -> Session:
     require_origin(request)
     engine = auth_engine(request)
-    peer = request.client.host if request.client else "unknown"
+    peer = client_ip(request)
     retry = store.consume_login_attempt(engine, session_digest(peer))
     if retry is not None:
         raise StaffHTTPError(
