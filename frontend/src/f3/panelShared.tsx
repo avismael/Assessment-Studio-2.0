@@ -49,7 +49,11 @@ const connectionBadgeClass: Record<ConnectionState, string> = {
 /** Connection is technical state, so the label always accompanies the color. */
 export function ConnectionBadge({ state }: { state: ConnectionState }) {
   const tone = connectionBadgeClass[state] ?? "badge-ghost";
-  return <span className={`badge badge-sm ${tone}`}>{connectionLabel(state)}</span>;
+  return (
+    <span className={`badge badge-sm whitespace-nowrap ${tone}`}>
+      {connectionLabel(state)}
+    </span>
+  );
 }
 
 function incidentTone(severity: string): string {
@@ -60,13 +64,15 @@ function incidentTone(severity: string): string {
 
 export function IncidentChips({ incidents }: { incidents: LiveIncident[] }) {
   if (incidents.length === 0) {
-    return <span className="text-xs text-base-content/70">Sin incidencias abiertas</span>;
+    return <span className="text-base-content/60">—</span>;
   }
   return (
     <ul className="flex flex-wrap gap-1">
       {incidents.map((incident) => (
         <li key={incident.kind}>
-          <span className={`badge badge-sm ${incidentTone(incident.severity)}`}>
+          <span
+            className={`badge badge-sm whitespace-nowrap ${incidentTone(incident.severity)}`}
+          >
             {`${eventLabel(incident.kind)} ×${incident.occurrences}`}
             <span className="sr-only"> ({severityLabel(incident.severity)})</span>
           </span>

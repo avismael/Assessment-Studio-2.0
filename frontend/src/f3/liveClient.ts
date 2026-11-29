@@ -464,8 +464,8 @@ export function connectionLabel(state: ConnectionState): string {
 
 const connectionHints: Record<ConnectionState, string> = {
   connected: "El navegador del estudiante contactó el servidor hace menos de un minuto.",
-  stale: "Pasó más de un minuto desde el último contacto técnico; puede ser una red lenta.",
-  offline: "No hay contacto técnico reciente. No es una acusación ni una sanción.",
+  stale: "Más de un minuto sin contacto.",
+  offline: "Sin contacto reciente.",
 };
 
 export function connectionHint(state: ConnectionState): string {

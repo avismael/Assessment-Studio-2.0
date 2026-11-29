@@ -98,9 +98,16 @@ const initialSnapshot = snapshot([
     attempt_id: attemptBruno,
     student: brunoMejia,
     connection: "offline",
-    status: "submitted",
+    status: "active",
     paused: true,
     paused_at: "2026-12-01T14:05:00Z",
+    answered: 8,
+    total: 8,
+  }),
+  attempt({
+    attempt_id: attemptCarla,
+    student: carlaRivera,
+    status: "submitted",
     answered: 8,
     total: 8,
   }),
@@ -392,6 +399,10 @@ test("renders the live snapshot with technical connection, progress and incident
   const offlineRow = page.getByRole("row").filter({ hasText: "Bruno Mejía" });
   await expect(offlineRow).toContainText("Sin conexión");
   await expect(offlineRow).toContainText("En pausa");
+
+  // Connection state is technical and only meaningful for attempts in progress.
+  const finished = page.getByRole("row").filter({ hasText: "Carla Rivera" });
+  await expect(finished).toContainText("No aplica");
 
   expect(socket.sockets).toHaveLength(1);
 });

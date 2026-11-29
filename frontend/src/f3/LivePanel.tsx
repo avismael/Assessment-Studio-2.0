@@ -503,8 +503,7 @@ export function LivePanel({ session }: { session: Session }) {
                     <tr>
                       <th scope="col">Estudiante</th>
                       <th scope="col">Conexión</th>
-                      <th scope="col">Último contacto</th>
-                      <th scope="col">Plaza</th>
+                      <th scope="col">Contacto y plazo</th>
                       <th scope="col">Avance</th>
                       <th scope="col">Incidencias</th>
                       <th scope="col">Mensajes</th>
@@ -528,16 +527,24 @@ export function LivePanel({ session }: { session: Session }) {
                           </span>
                         </td>
                         <td>
-                          <ConnectionBadge state={row.connection} />
-                          {row.connection !== "connected" ? (
-                            <span className="mt-1 block text-xs text-base-content/70">
-                              {connectionHint(row.connection)}
-                            </span>
-                          ) : null}
+                          {row.status === "active" ? (
+                            <>
+                              <ConnectionBadge state={row.connection} />
+                              {row.connection !== "connected" ? (
+                                <span className="mt-1 block text-xs text-base-content/70">
+                                  {connectionHint(row.connection)}
+                                </span>
+                              ) : null}
+                            </>
+                          ) : (
+                            <span className="text-xs text-base-content/70">No aplica</span>
+                          )}
                         </td>
-                        <td className="whitespace-nowrap">{formatDateTime(row.last_seen_at)}</td>
                         <td className="whitespace-nowrap">
-                          <span className="block">{formatDateTime(row.deadline_at)}</span>
+                          <span className="block text-xs text-base-content/70">
+                            {`Último contacto: ${formatDateTime(row.last_seen_at)}`}
+                          </span>
+                          <span className="block">{`Plazo: ${formatDateTime(row.deadline_at)}`}</span>
                           {row.paused ? (
                             <span className="badge badge-warning badge-sm mt-1">En pausa</span>
                           ) : null}
@@ -558,21 +565,21 @@ export function LivePanel({ session }: { session: Session }) {
                         </td>
                         <td>
                           {row.unread_messages > 0 ? (
-                            <span className="badge badge-sm badge-info">
+                            <span className="badge badge-sm whitespace-nowrap badge-info">
                               {`${row.unread_messages} sin leer`}
                             </span>
                           ) : (
-                            <span className="text-xs text-base-content/70">Sin mensajes nuevos</span>
+                            <span className="text-base-content/60">—</span>
                           )}
                         </td>
                         <td>
                           <button
                             type="button"
-                            className="btn btn-sm min-h-11 motion-reduce:transition-none"
+                            className="btn btn-sm min-h-11 whitespace-nowrap motion-reduce:transition-none"
                             aria-label={`Ver línea de tiempo de ${studentName(row.student)}`}
                             onClick={() => setOpenAttemptId(row.attempt_id)}
                           >
-                            Línea de tiempo
+                            Ver
                           </button>
                         </td>
                       </tr>
