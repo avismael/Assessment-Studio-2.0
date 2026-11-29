@@ -7,6 +7,7 @@ import { errorParts } from "../demo";
 import { AcceptInvitation } from "./AcceptInvitation";
 import { Dashboard } from "./Dashboard";
 import { TeacherWorkspace } from "../f2/teacher/TeacherWorkspace";
+import { LivePanel } from "../f3/LivePanel";
 import { LoginScreen } from "./LoginScreen";
 
 export function F1App() {
@@ -61,6 +62,10 @@ export function F1App() {
 
   if (pathname.startsWith("/app/f2")) {
     return <TeacherWorkspace session={session} />;
+  }
+
+  if (pathname.startsWith("/app/f3")) {
+    return <LivePanel session={session} />;
   }
 
   return (

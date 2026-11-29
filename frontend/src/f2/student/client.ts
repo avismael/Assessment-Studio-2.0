@@ -6,6 +6,8 @@
  * and is never written to localStorage, sessionStorage or IndexedDB.
  */
 
+import type { AttemptEvent, EventBatchResult } from "../../f3/events";
+
 const apiBase = "/api/v1";
 
 /** Matches `ACCESS_SESSION_SECONDS` in `backend/app/attempts/store.py`. */
@@ -78,6 +80,28 @@ export interface SavedAnswer {
   item_id: string;
   revision: number;
   server_received_at: string;
+}
+
+/**
+ * Live support state of one attempt. It is additive to `AttemptView` and comes
+ * from `GET /student/attempts/{id}/support`: the portal fetches it on attempt
+ * load and polls it while the attempt is open.
+ */
+export interface AttemptMessage {
+  id: string;
+  body: string;
+  created_at: string;
+  acknowledged_at: string | null;
+}
+
+export interface AttemptSupport {
+  attempt_id: string;
+  status: string;
+  paused: boolean;
+  paused_at: string | null;
+  extra_attempts: number;
+  deadline_at: string;
+  messages: AttemptMessage[];
 }
 
 export interface Receipt {
@@ -157,6 +181,31 @@ export class StudentClient {
     );
   }
 
+  /** Pause, extra attempts, deadline and inbox; never includes keys or answers. */
+  readSupport(attemptId: string): Promise<AttemptSupport> {
+    return this.request<AttemptSupport>(
+      "GET",
+      `/student/attempts/${encodeURIComponent(attemptId)}/support`,
+    );
+  }
+
+  /** Sends one bounded batch of technical events; duplicates are harmless. */
+  postEvents(attemptId: string, events: AttemptEvent[]): Promise<EventBatchResult> {
+    return this.request<EventBatchResult>(
+      "POST",
+      `/student/attempts/${encodeURIComponent(attemptId)}/events`,
+      { json: { events }, csrf: true },
+    );
+  }
+
+  ackMessage(attemptId: string, messageId: string): Promise<void> {
+    return this.request<void>(
+      "POST",
+      `/student/attempts/${encodeURIComponent(attemptId)}/messages/${encodeURIComponent(messageId)}/ack`,
+      { csrf: true },
+    );
+  }
+
   private async request<T>(
     method: HttpMethod,
     path: string,
@@ -216,6 +265,10 @@ const errorMessages: Record<string, string> = {
   item_not_found: "No encontramos esa pregunta dentro de tu intento.",
   invalid_answer: "No pudimos guardar esa respuesta. Revisá el formato e intentá de nuevo.",
   attempt_closed: "Este intento ya no está activo.",
+  attempt_paused:
+    "La evaluación está en pausa. Tu respuesta queda guardada en este dispositivo y se envía al reanudar.",
+  support_unavailable:
+    "No pudimos consultar los mensajes y la pausa del intento. Tus respuestas siguen guardadas.",
   attempt_expired: "El plazo de esta evaluación venció.",
   invalid_session: "Tu sesión de acceso venció. Ingresá tu PIN de nuevo.",
   missing_csrf: "Tu sesión de acceso venció. Ingresá tu PIN de nuevo.",

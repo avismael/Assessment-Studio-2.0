@@ -9,6 +9,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { AttemptEventBuffer, attachAttemptSignals } from "../../f3/events";
+import type { EventBufferState } from "../../f3/events";
 import { AccessForm } from "./AccessForm";
 import type { AccessValues } from "./AccessForm";
 import { AttemptPlayer } from "./AttemptPlayer";
@@ -20,9 +22,11 @@ import {
   isStudentApiError,
   studentErrorMessage,
 } from "./client";
-import type { AccessGrant, AttemptView, Receipt } from "./client";
+import type { AccessGrant, AttemptSupport, AttemptView, Receipt } from "./client";
 import { ReceiptPanel, SyncIndicator } from "./panels";
 import type { SyncState } from "./panels";
+import { CapabilityPreflight } from "./preflight";
+import { MessageInbox, SignalsNote } from "./support";
 import {
   clearAttempt,
   deletePendingIfLatest,
@@ -36,6 +40,16 @@ const CONFLICT_RETRY_MS = 3000;
 const RETRY_BASE_MS = 2000;
 const RETRY_MAX_MS = 30000;
 const CLOCK_SKEW_LIMIT_MS = 24 * 60 * 60 * 1000;
+/** The support state is polled while the attempt is open and the tab is visible. */
+const SUPPORT_POLL_MS = 15000;
+
+const emptyEventState: EventBufferState = {
+  queued: 0,
+  sent: 0,
+  accepted: 0,
+  duplicates: 0,
+  failed: 0,
+};
 
 function createIdempotencyKey(): string {
   const cryptoApi = globalThis.crypto;
@@ -74,6 +88,12 @@ export function StudentPortal() {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [support, setSupport] = useState<AttemptSupport | null>(null);
+  const [supportBusy, setSupportBusy] = useState(false);
+  const [supportError, setSupportError] = useState<string | null>(null);
+  const [ackBusyId, setAckBusyId] = useState<string | null>(null);
+  const [eventState, setEventState] = useState<EventBufferState>(emptyEventState);
+
   const [expiredReason, setExpiredReason] = useState<"save" | "submit" | null>(null);
   const [expiredMessage, setExpiredMessage] = useState<string | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
@@ -92,11 +112,17 @@ export function StudentPortal() {
   const skewRef = useRef(0);
   const submitKeyRef = useRef<string | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const supportRef = useRef<AttemptSupport | null>(null);
+  const supportSeqRef = useRef(0);
+  const eventsRef = useRef<AttemptEventBuffer | null>(null);
+  const eventAttemptRef = useRef<string | null>(null);
+  const detachSignalsRef = useRef<(() => void) | null>(null);
 
   const serverNow = useCallback(() => Date.now() + skewRef.current, []);
 
   const flushQueueRef = useRef<() => Promise<void>>(async () => undefined);
   const resyncRef = useRef<() => Promise<void>>(async () => undefined);
+  const refreshSupportRef = useRef<() => Promise<void>>(async () => undefined);
 
   function setDraftsState(next: Record<string, AnswerDraft>) {
     draftsRef.current = next;
@@ -113,6 +139,75 @@ export function StudentPortal() {
     attemptRef.current = next;
     setAttempt(next);
     if (next === null) submitKeyRef.current = null;
+  }
+
+  function setSupportState(next: AttemptSupport | null) {
+    supportRef.current = next;
+    setSupport(next);
+  }
+
+  function isPaused(): boolean {
+    return supportRef.current?.paused === true;
+  }
+
+  /**
+   * Reads the additive support state (pause, extra attempts, deadline, inbox).
+   * Only the newest read may apply: a slow poll must never overwrite a newer
+   * pause/resume answer. Failures stay silent except for an expired session: a
+   * missing support read must never interrupt answering.
+   */
+  async function refreshSupport(): Promise<void> {
+    const view = attemptRef.current;
+    if (!view || sessionExpiredRef.current) return;
+    const seq = supportSeqRef.current + 1;
+    supportSeqRef.current = seq;
+    try {
+      const next = await client.readSupport(view.attempt_id);
+      if (seq !== supportSeqRef.current) return;
+      setSupportState(next);
+      if (!next.paused && pendingRef.current.size > 0) void flushQueueRef.current();
+    } catch (caught) {
+      if (
+        isStudentApiError(caught) &&
+        (caught.code === "invalid_session" || caught.code === "missing_csrf")
+      ) {
+        expireSession();
+      }
+    }
+  }
+
+  async function checkState() {
+    setSupportBusy(true);
+    try {
+      // `syncFromServer` also refreshes the support state and flushes the queue
+      // when the attempt is no longer paused.
+      await syncFromServer();
+      if (pendingRef.current.size > 0 && !isPaused()) await flushQueueRef.current();
+    } finally {
+      setSupportBusy(false);
+    }
+  }
+
+  async function acknowledgeMessage(messageId: string) {
+    const view = attemptRef.current;
+    if (!view || ackBusyId !== null) return;
+    setAckBusyId(messageId);
+    setSupportError(null);
+    try {
+      await client.ackMessage(view.attempt_id, messageId);
+      await refreshSupport();
+    } catch (caught) {
+      if (
+        isStudentApiError(caught) &&
+        (caught.code === "invalid_session" || caught.code === "missing_csrf")
+      ) {
+        expireSession();
+      } else {
+        setSupportError(studentErrorMessage(caught));
+      }
+    } finally {
+      setAckBusyId(null);
+    }
   }
 
   function observeServerTime(value: string) {
@@ -218,6 +313,7 @@ export function StudentPortal() {
       // The in-memory counter still increases monotonically for this tab.
     }
     applyAttemptView(view, pending);
+    void refreshSupport();
     void flushQueue();
   }
 
@@ -244,7 +340,9 @@ export function StudentPortal() {
       localSeq,
       updatedAt: Date.now(),
     }).catch(() => undefined);
-    scheduleSave(itemId, SAVE_DELAY_MS);
+    // A paused attempt rejects saves with 409 `attempt_paused`; the answer stays
+    // queued in IndexedDB and is sent when the attempt is resumed.
+    if (!isPaused()) scheduleSave(itemId, SAVE_DELAY_MS);
   }
 
   function scheduleSave(itemId: string, delay: number) {
@@ -285,8 +383,15 @@ export function StudentPortal() {
           "Este intento ya no está activo. Tus respuestas guardadas se conservan.",
         );
         break;
+      case "attempt_paused":
+        setNotice(
+          "La evaluación está en pausa. Tu respuesta queda guardada en este dispositivo y se envía al reanudar.",
+        );
+        void refreshSupport();
+        break;
       case "network_error":
         setConnectionLost(true);
+        eventsRef.current?.record("heartbeat_missed");
         scheduleRetry();
         break;
       default:
@@ -303,6 +408,7 @@ export function StudentPortal() {
     const draft = draftsRef.current[itemId];
     if (!view || !draft || view.status !== "active") return;
     if (sessionExpiredRef.current) return;
+    if (isPaused()) return;
     if (!pendingRef.current.has(itemId)) return;
     if (!navigator.onLine) {
       setConnectionLost(true);
@@ -418,6 +524,7 @@ export function StudentPortal() {
     try {
       const fresh = await client.readAttempt(view.attempt_id);
       applyServerState(fresh);
+      await refreshSupport();
       if (fresh.status !== "active") noteClosedAttempt(fresh.status);
     } catch (caught) {
       if (
@@ -441,6 +548,7 @@ export function StudentPortal() {
   async function flushQueue(): Promise<void> {
     const view = attemptRef.current;
     if (!view || view.status !== "active" || sessionExpiredRef.current) return;
+    if (isPaused()) return;
     if (!navigator.onLine) {
       setConnectionLost(true);
       return;
@@ -483,6 +591,9 @@ export function StudentPortal() {
       setError(null);
       setNotice(null);
       setAttemptState(null);
+      supportSeqRef.current += 1;
+      setSupportState(null);
+      setEventState(emptyEventState);
     } catch (caught) {
       setAccessError(studentErrorMessage(caught));
     } finally {
@@ -603,6 +714,7 @@ export function StudentPortal() {
   useEffect(() => {
     flushQueueRef.current = flushQueue;
     resyncRef.current = resyncAndFlush;
+    refreshSupportRef.current = refreshSupport;
   });
 
   useEffect(() => {
@@ -639,16 +751,71 @@ export function StudentPortal() {
     };
   }, []);
 
+  // One technical-signal buffer per attempt. It is replaced when the attempt
+  // changes and stopped when the attempt leaves the active state.
+  useEffect(() => {
+    const attemptId = attempt?.attempt_id;
+    const active = attempt?.status === "active";
+    if (!attemptId || !active) {
+      detachSignalsRef.current?.();
+      detachSignalsRef.current = null;
+      eventsRef.current?.stop();
+      eventsRef.current = null;
+      eventAttemptRef.current = null;
+      return;
+    }
+    if (eventAttemptRef.current === attemptId) return;
+    detachSignalsRef.current?.();
+    eventsRef.current?.stop();
+    const buffer = new AttemptEventBuffer(
+      async (batch) => {
+        try {
+          return await client.postEvents(attemptId, batch);
+        } catch (caught) {
+          // A closed or expired attempt will never accept more signals: stop the
+          // buffer instead of retrying a request that cannot succeed.
+          if (
+            isStudentApiError(caught) &&
+            (caught.code === "attempt_closed" || caught.code === "attempt_expired")
+          ) {
+            buffer.stop();
+          }
+          throw caught;
+        }
+      },
+      { onState: setEventState },
+    );
+    eventsRef.current = buffer;
+    eventAttemptRef.current = attemptId;
+    detachSignalsRef.current = attachAttemptSignals(buffer);
+    return () => {
+      detachSignalsRef.current?.();
+      detachSignalsRef.current = null;
+    };
+  }, [attempt?.attempt_id, attempt?.status, client]);
+
+  // Polls the additive support state while the attempt is open and the tab is
+  // visible, so a resume is noticed without the student reloading the page.
+  useEffect(() => {
+    if (attempt?.status !== "active") return;
+    const timer = window.setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      void refreshSupportRef.current();
+    }, SUPPORT_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [attempt?.attempt_id, attempt?.status]);
+
   useEffect(() => {
     if (retryTick === 0 || pendingCount === 0 || sessionExpired) return;
     if (attempt?.status !== "active") return;
+    if (support?.paused) return;
     const delay = Math.min(RETRY_MAX_MS, RETRY_BASE_MS * 2 ** Math.min(retryTick - 1, 5));
     const timer = window.setTimeout(() => {
       void flushQueueRef.current();
       setRetryTick((previous) => previous + 1);
     }, delay);
     return () => window.clearTimeout(timer);
-  }, [retryTick, pendingCount, sessionExpired, attempt?.status]);
+  }, [retryTick, pendingCount, sessionExpired, attempt?.status, support?.paused]);
 
   useEffect(() => {
     const timers = saveTimers.current;
@@ -662,13 +829,15 @@ export function StudentPortal() {
     ? "needs_access"
     : attempt !== null && attempt.status !== "active"
       ? "closed"
-      : connectionLost
-        ? "offline"
-        : inFlight > 0
-          ? "saving"
-          : pendingCount > 0
-            ? "retrying"
-            : "saved";
+      : support?.paused === true
+        ? "paused"
+        : connectionLost
+          ? "offline"
+          : inFlight > 0
+            ? "saving"
+            : pendingCount > 0
+              ? "retrying"
+              : "saved";
 
   if (receipt) {
     return <ReceiptPanel receipt={receipt} />;
@@ -737,7 +906,8 @@ export function StudentPortal() {
               </button>
               <div className="space-y-2 border-t border-base-300 pt-4 text-sm leading-relaxed">
                 <p>
-                  La evaluación no se pausa. El servidor controla el tiempo y cierra la entrega.
+                  El servidor controla el tiempo y cierra la entrega. Tu docente puede pausar el
+                  intento; mientras dure la pausa, el plazo no corre y tus respuestas se conservan.
                 </p>
                 <p>
                   La sesión de acceso dura 30 minutos. Si vence, ingresás tu PIN otra vez y
@@ -747,6 +917,9 @@ export function StudentPortal() {
             </div>
           </div>
         </section>
+        <div className="mx-auto max-w-2xl">
+          <CapabilityPreflight />
+        </div>
       </div>
     );
   }
@@ -786,13 +959,30 @@ export function StudentPortal() {
             </div>
           ) : null
         }
-        submitDisabled={attempt.status !== "active" || sessionExpired}
+        submitDisabled={attempt.status !== "active" || sessionExpired || support?.paused === true}
         submitBusy={submitState === "working"}
         onSubmitRequest={() => {
           setSubmitError(null);
           if (dialogRef.current && !dialogRef.current.open) dialogRef.current.showModal();
         }}
+        paused={support?.paused === true}
+        pausedAt={support?.paused_at ?? null}
+        pendingCount={pendingCount}
+        extraAttempts={support?.extra_attempts ?? 0}
+        supportBusy={supportBusy}
+        onCheckState={() => void checkState()}
       />
+
+      {support && support.messages.length > 0 ? (
+        <MessageInbox
+          messages={support.messages}
+          busyId={ackBusyId}
+          error={supportError}
+          onAcknowledge={(messageId) => void acknowledgeMessage(messageId)}
+        />
+      ) : null}
+
+      <SignalsNote state={eventState} />
 
       {submitError ? (
         <div role="alert" className="alert alert-error alert-soft">

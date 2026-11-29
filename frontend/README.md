@@ -141,6 +141,57 @@ El portal nunca pide ni muestra claves de respuesta. No guarda NIE, PIN, tokens 
 solicitud y respuesta salen de `backend/app/attempts/api.py`, `store.py` y del contrato de
 calificación de `backend/app/grading/domain.py`.
 
+## Soporte en vivo F3
+
+La ruta `/app/f3` la monta el shell de la aplicación dentro de una sesión de personal ya
+autenticada y recibe la `Session` de `src/api.ts`. No hay formulario de acceso: el panel pide
+`GET /auth/me` para tener el token CSRF en memoria y, si la sesión no es válida, solo muestra un
+aviso.
+
+**Panel del personal.** Elegí una asignación y filtrá por estado del intento y por conexión técnica.
+La tabla muestra estudiante, código externo, estado, conexión (`Conectado` / `Con retraso` / `Sin
+conexión`), último contacto, plazo, avance `respondidas de total`, incidencias abiertas y mensajes
+sin leer. El panel declara explícitamente que la conexión es una señal técnica y no una prueba de
+fraude, y que no existe cámara, video ni biometría: muestra estados, no imágenes. Una pausa se
+marca con `En pausa`; nunca se deduce de una señal automática.
+
+**Línea de tiempo.** El botón «Línea de tiempo» abre un panel lateral por intento con incidencias
+(con `Resolver incidencia` y una nota obligatoria de hasta 500 caracteres), mensajes, comandos con
+actor, motivo y resultado, y los formularios de comando: pausar, reanudar, mensaje, extender
+(60–3600 s), habilitar nuevo intento y reemplazar un ítem sin responder. Todo comando exige motivo
+(1–500) y envía una `Idempotency-Key` que se genera una vez por envío y se reutiliza al reintentar.
+Dirección ve el panel en solo lectura; los comandos son del docente autor, administración y
+supervisión.
+
+**Transporte.** El panel abre un WebSocket por asignación en `/ws/v1/assignments/{id}`, espera el
+frame `snapshot` y aplica `attempt_updated`, `incident_open`, `incident_resolved`, `message` y
+`command`. Un salto de secuencia, un frame sin `sequence`, una reconexión o un cierre distinto de
+`4408` reconstruyen el estado por REST y lo anuncian con «Estado reconstruido desde el servidor.».
+Los códigos `4401`, `4403` y `4404` significan revocación y detienen el panel con un mensaje
+explícito; el reintento tiene backoff con tope y, tras seis intentos, se detiene y ofrece
+«Reconectar». El cliente envía `{"type":"ping"}` cada 20 s y cierra como obsoleto si no recibe
+frames durante 60 s.
+
+**Estudiante.** Antes de comenzar, el portal muestra una revisión opcional de capacidades
+(conexión, almacenamiento local, pantalla completa y presencia de la API de cámara). Nunca solicita
+permiso de cámara, nunca abre un flujo de video y nunca bloquea el intento: cada capacidad faltante
+se responde con una alternativa equivalente, y las señales se describen como técnicas y no
+confirmadas. Durante el intento el portal informa transiciones de visibilidad, pantalla completa y
+red en lotes de hasta 20 eventos con `event_id` propio, vaciados cada 5 s o en el cambio de
+pestaña.
+
+El estado de soporte (`paused`, `paused_at`, `extra_attempts`, `deadline_at` y mensajes) viene de
+`GET /api/v1/student/attempts/{id}/support`, una ruta aditiva: el portal lo consulta al cargar el
+intento, cada 15 s mientras el intento está abierto y la pestaña visible, y después de confirmar un
+mensaje o de un `409 attempt_paused`. Una pausa reemplaza la pregunta por el panel de pausa: el
+plazo se detiene, la respuesta queda encolada en IndexedDB y se envía al reanudar. La bandeja de
+mensajes permite confirmar lectura con `POST .../messages/{message_id}/ack`.
+
+**Límite de desarrollo.** El proxy de Vite reenvía `/api`; el WebSocket `/ws` todavía necesita su
+propia entrada `ws: true` en `vite.config.ts` para un recorrido manual con `npm run dev`. En el
+build de producción servido por el mismo origen, el panel calcula la URL del socket desde
+`window.location` y no necesita proxy.
+
 ## Espacio docente F2 (T5, slice A)
 
 La ruta `/app/f2` la monta el shell de la aplicación dentro de una sesión de personal ya
@@ -213,6 +264,19 @@ auditoría restringida a administración (con un estado explicativo y sin consul
 También comprueba que el token CSRF y los PIN no quedan en `localStorage` ni `sessionStorage`. La
 ruta `/app/f2` la conecta el shell; el test la recorre con el formulario de acceso de la demo. No
 prueba la API real, las cookies ni la base de datos.
+
+`tests/f3-live.spec.ts` cubre el panel de soporte con `page.route` y `page.routeWebSocket`:
+render del `snapshot` con conexión técnica, avance e incidencias; un frame `incident_open` que
+actualiza el chip sin refetch; un salto de secuencia que fuerza el refetch REST y muestra «Estado
+reconstruido desde el servidor.»; un frame duplicado que no crea una fila extra; un cierre `4403`
+que muestra la revocación y no reconecta; un comando de pausa con motivo y una `Idempotency-Key`
+reutilizada en el reintento; y la resolución de una incidencia con su nota. La ruta `/app/f3` la
+conecta el shell.
+
+`tests/f3-student.spec.ts` cubre el soporte del lado estudiante con `page.route`: la copia del
+preflight opcional sin solicitar la cámara, la pausa que conserva la respuesta en cola y la envía al
+reanudar (con intento adicional visible), la bandeja de mensajes con `Confirmar lectura`, y un lote
+de eventos duplicado que se informa como deduplicado sin mostrar errores.
 
 El humo usa el build de producción en loopback (puerto 4173). En Ubuntu, si faltan dependencias
 del sistema, consultá los requisitos de Playwright antes de instalarlas.

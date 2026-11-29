@@ -8,7 +8,14 @@ import { useEffect, useRef } from "react";
 import type { Receipt } from "./client";
 import { formatServerTime } from "./client";
 
-export type SyncState = "saved" | "saving" | "offline" | "retrying" | "needs_access" | "closed";
+export type SyncState =
+  | "saved"
+  | "saving"
+  | "offline"
+  | "retrying"
+  | "needs_access"
+  | "closed"
+  | "paused";
 
 function queuedLabel(queued: number): string {
   if (queued === 1) return "1 respuesta en cola";
@@ -29,6 +36,8 @@ function syncText(state: SyncState, queued: number): string {
         : "Necesitás ingresar tu PIN de nuevo";
     case "closed":
       return `Intento cerrado · ${queuedLabel(queued)}`;
+    case "paused":
+      return `En pausa · ${queuedLabel(queued)}`;
     default:
       return "Guardado";
   }
@@ -43,6 +52,7 @@ function syncTone(state: SyncState): string {
     case "retrying":
     case "offline":
     case "closed":
+    case "paused":
       return "text-warning";
     default:
       return "text-error";
@@ -71,7 +81,10 @@ function SyncIcon({ state }: { state: SyncState }) {
           <path d="M16 4v4h-4" />
         </>
       ) : null}
-      {state === "offline" || state === "needs_access" || state === "closed" ? (
+      {state === "offline" ||
+      state === "needs_access" ||
+      state === "closed" ||
+      state === "paused" ? (
         <>
           <path d="M10 3.5 18 16.5H2z" />
           <path d="M10 8.5v3.5" />
@@ -94,6 +107,8 @@ function syncHint(state: SyncState): string {
       return "Tus respuestas siguen en este dispositivo hasta que ingreses el PIN.";
     case "closed":
       return "Las respuestas pendientes quedan guardadas aquí para revisión del docente.";
+    case "paused":
+      return "El tiempo en pausa no corre. La cola se envía sola al reanudar.";
     default:
       return "Tus respuestas están guardadas en el servidor.";
   }
