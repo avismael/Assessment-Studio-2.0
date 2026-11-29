@@ -29,8 +29,10 @@ ASSESSMENT = UUID("93000000-0000-4000-8000-000000000001")
 EXAM_VERSION = UUID("94000000-0000-4000-8000-000000000001")
 ASSIGNMENT = UUID("96000000-0000-4000-8000-000000000001")
 LUIS_ATTEMPT = UUID("97000000-0000-4000-8000-000000000001")
+CARLOS_ATTEMPT = UUID("9b000000-0000-4000-8000-000000000001")
 ANA = "00123"
 LUIS = "00124"
+CARLOS = "00125"
 PIN_LINE = re.compile(r"PIN de (\d+) [^:\n]+: (\S+)")
 CODE_LINE = re.compile(r"Código de asignación: (\S+)")
 
@@ -65,6 +67,11 @@ SEEDED_TABLES = (
     "answers",
     "grade_revisions",
     "audit_events",
+    "attempt_events",
+    "incidents",
+    "attempt_messages",
+    "attempt_commands",
+    "assignment_sequences",
 )
 
 
@@ -147,9 +154,9 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
     code = code_match.group(1)
     assert re.fullmatch(r"[A-Z0-9]{8}", code)
     pins = dict(PIN_LINE.findall(seeded.stdout))
-    assert set(pins) == {ANA, LUIS}
+    assert set(pins) == {ANA, LUIS, CARLOS}
     assert all(re.fullmatch(r"[A-Za-z0-9_-]{12}", pin) for pin in pins.values())
-    assert pins[ANA] != pins[LUIS]
+    assert len(set(pins.values())) == 3
     for pin in pins.values():
         assert pin_digest(pin).hex() not in seeded.stdout
     assert "Ana inicia un intento" in seeded.stdout
@@ -162,20 +169,25 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
         "memberships": 4,
         "subjects": 2,
         "groups": 2,
-        "students": 2,
-        "enrollments": 2,
+        "students": 3,
+        "enrollments": 3,
         "questions": 8,
         "question_versions": 8,
         "assessments": 1,
         "exam_versions": 1,
         "version_items": 8,
         "assignments": 1,
-        "enrollment_pins": 2,
-        "attempts": 1,
-        "attempt_items": 8,
-        "answers": 8,
+        "enrollment_pins": 3,
+        "attempts": 2,
+        "attempt_items": 16,
+        "answers": 10,
         "grade_revisions": 0,
         "audit_events": 0,
+        "attempt_events": 3,
+        "incidents": 2,
+        "attempt_messages": 1,
+        "attempt_commands": 0,
+        "assignment_sequences": 1,
     }
 
     with engine.connect() as conn:
@@ -234,10 +246,11 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
     assert stored_pins == {
         ANA: pin_digest(pins[ANA]),
         LUIS: pin_digest(pins[LUIS]),
+        CARLOS: pin_digest(pins[CARLOS]),
     }
-    assert len(digests) == 2
+    assert len(digests) == 3
     assert all(len(digest) == 32 for digest in digests)
-    assert digests[0] != digests[1]
+    assert len(set(digests)) == 3
 
     assert [item.position for item in items] == list(range(8))
     assert {item.type for item in items} == QUESTION_TYPES
@@ -257,7 +270,7 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
     assert now + timedelta(seconds=3600) <= assignment.ends_at
 
     panel_status = {row.external_id: row.status for row in panel}
-    assert panel_status == {ANA: "absent", LUIS: "submitted"}
+    assert panel_status == {ANA: "absent", LUIS: "submitted", CARLOS: "active"}
     assert all(
         (row.earned_points, row.max_points, row.score) == (None, None, None)
         for row in panel
@@ -293,6 +306,74 @@ def test_seed_demo_publishes_f2_exam_and_prints_demo_access(database):
         ]
     assert (totals.earned_points, totals.max_points, totals.score) == (None, None, None)
     assert all(isinstance(response, dict) for response in responses)
+
+    with engine.connect() as conn:
+        active = conn.execute(
+            text("""
+                SELECT status, paused_at, extra_attempts
+                FROM attempts
+                WHERE tenant_id = :tenant AND id = :attempt
+            """),
+            {"tenant": NORTH, "attempt": CARLOS_ATTEMPT},
+        ).one()
+        active_answers = conn.scalar(
+            text("""
+                SELECT count(*)
+                FROM answers AS a
+                JOIN attempt_items AS i
+                  ON i.tenant_id = a.tenant_id AND i.id = a.attempt_item_id
+                WHERE i.tenant_id = :tenant AND i.attempt_id = :attempt
+            """),
+            {"tenant": NORTH, "attempt": CARLOS_ATTEMPT},
+        )
+        incidents = {
+            row.kind: (row.state, row.occurrences)
+            for row in conn.execute(
+                text("""
+                    SELECT kind, state, occurrences FROM incidents
+                    WHERE tenant_id = :tenant AND attempt_id = :attempt
+                """),
+                {"tenant": NORTH, "attempt": CARLOS_ATTEMPT},
+            )
+        }
+        message = conn.execute(
+            text("""
+                SELECT acknowledged_at, char_length(body) AS size
+                FROM attempt_messages
+                WHERE tenant_id = :tenant AND attempt_id = :attempt
+            """),
+            {"tenant": NORTH, "attempt": CARLOS_ATTEMPT},
+        ).one()
+        sequence = conn.scalar(
+            text("""
+                SELECT last_sequence FROM assignment_sequences
+                WHERE tenant_id = :tenant AND assignment_id = :assignment
+            """),
+            {"tenant": NORTH, "assignment": ASSIGNMENT},
+        )
+        event_types = sorted(
+            conn.scalars(
+                text("""
+                    SELECT type FROM attempt_events
+                    WHERE tenant_id = :tenant AND attempt_id = :attempt
+                """),
+                {"tenant": NORTH, "attempt": CARLOS_ATTEMPT},
+            )
+        )
+
+    assert (active.status, active.paused_at, active.extra_attempts) == (
+        "active",
+        None,
+        0,
+    )
+    assert active_answers == 2
+    assert incidents == {
+        "focus_lost": ("open", 2),
+        "connection_lost": ("resolved", 1),
+    }
+    assert message.acknowledged_at is None and message.size > 0
+    assert sequence == 4
+    assert event_types == ["network_lost", "visibility_hidden", "visibility_hidden"]
 
 
 def test_seed_demo_second_run_adds_no_rows(database):

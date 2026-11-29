@@ -21,6 +21,7 @@ from app.auth.api import (
 )
 from app.auth.domain import csrf_token, fresh_token, session_digest
 from app.auth.store import Staff
+from app.support import store as support_store
 
 STUDENT_COOKIE = "__Host-student_session"
 ACCESS_DENIED = "Invalid access"
@@ -84,6 +85,23 @@ class SavedAnswerView(BaseModel):
     item_id: UUID
     revision: int
     server_received_at: datetime
+
+
+class SupportMessageView(BaseModel):
+    id: UUID
+    body: str
+    created_at: datetime
+    acknowledged_at: datetime | None
+
+
+class SupportStateView(BaseModel):
+    attempt_id: UUID
+    status: str
+    paused: bool
+    paused_at: datetime | None
+    extra_attempts: int
+    deadline_at: datetime
+    messages: list[SupportMessageView]
 
 
 class PinView(BaseModel):
@@ -155,6 +173,26 @@ def attempt_view(state: store.AttemptState) -> dict[str, Any]:
                 server_received_at=answer.server_received_at,
             )
             for answer in state.answers
+        ],
+    ).model_dump(mode="json")
+
+
+def support_view(state: support_store.SupportState) -> dict[str, Any]:
+    return SupportStateView(
+        attempt_id=state.attempt_id,
+        status=state.status,
+        paused=state.paused_at is not None,
+        paused_at=state.paused_at,
+        extra_attempts=state.extra_attempts,
+        deadline_at=state.deadline_at,
+        messages=[
+            SupportMessageView(
+                id=message.id,
+                body=message.body,
+                created_at=message.created_at,
+                acknowledged_at=message.acknowledged_at,
+            )
+            for message in state.messages
         ],
     ).model_dump(mode="json")
 
@@ -290,6 +328,18 @@ def read_attempt(attempt_id: UUID, request: Request) -> dict[str, Any]:
     return attempt_view(state)
 
 
+@router.get("/student/attempts/{attempt_id}/support", tags=["student support"])
+def read_support(attempt_id: UUID, request: Request) -> dict[str, Any]:
+    with auth_engine(request).begin() as conn:
+        session, _ = student_session(conn, request)
+        state = support_store.student_support(
+            conn, session.tenant_id, session.student_id, attempt_id
+        )
+    if state is None:
+        raise attempt_not_found()
+    return support_view(state)
+
+
 @router.put(
     "/student/attempts/{attempt_id}/answers/{item_id}",
     tags=["student attempts"],
@@ -326,12 +376,23 @@ def save_answer(
             raise StaffHTTPError(
                 409, "attempt_closed", "Attempt is no longer active"
             ) from None
+        except store.AttemptPaused:
+            raise StaffHTTPError(409, "attempt_paused", "Attempt is paused") from None
         except store.RevisionConflict:
             raise StaffHTTPError(
                 409, "revision_conflict", "Answer revision conflict"
             ) from None
+        notification = (
+            support_store.attempt_notification(conn, session.tenant_id, attempt_id)
+            if saved is not None
+            else None
+        )
     if saved is None:
         raise StaffHTTPError(409, "attempt_expired", "Attempt expired")
+    if notification is not None:
+        request.app.state.support_hub.publish(
+            notification.assignment_id, notification.frame
+        )
     revision, received_at = saved
     return SavedAnswerView(
         item_id=item_id,
@@ -370,8 +431,17 @@ async def submit_attempt(
             raise StaffHTTPError(
                 409, "submit_conflict", "Submission conflicts with a prior request"
             ) from None
+        notification = (
+            support_store.attempt_notification(conn, session.tenant_id, attempt_id)
+            if receipt is not None
+            else None
+        )
     if receipt is None:
         raise StaffHTTPError(409, "attempt_expired", "Attempt expired")
+    if notification is not None:
+        request.app.state.support_hub.publish(
+            notification.assignment_id, notification.frame
+        )
     return receipt
 
 

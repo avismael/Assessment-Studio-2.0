@@ -141,6 +141,12 @@ export function Dashboard({
             >
               Espacio docente F2
             </Link>
+            <Link
+              to="/app/f3"
+              className="btn btn-outline min-h-11 motion-reduce:transition-none"
+            >
+              Soporte en vivo F3
+            </Link>
             <button
               type="button"
               onClick={onLogout}

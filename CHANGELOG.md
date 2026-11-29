@@ -25,7 +25,7 @@
 - F2: espacio docente `/app/f2` con banco de preguntas, publicación, asignaciones con PIN de un solo uso, panel, revisión y auditoría; portal estudiantil `/app/estudiante` con los ocho tipos, autoguardado con revisión, cola IndexedDB, reconexión y entrega idempotente con recibo sin nota.
 - F2: contraste de etiquetas de formulario corregido a WCAG 2.2 AA y barrido axe del portal estudiantil en ambos temas.
 - F2: semilla sintética con ocho preguntas, evaluación publicada, asignación `F2DEMO26` con PIN por estudiante y un intento entregado listo para calificar; **273 pruebas backend** y **64 Playwright** en Chromium y Firefox, más un recorrido real en navegador contra una base nueva.
-- F2 completada: verificación posterior al merge sobre `main` con **273 pruebas backend** y **64 Playwright**; merge local `d3ff406`. `main` remoto no se publicó y la CI hospedada de F2 sigue pendiente de autorización.
+- F2 completada: verificación posterior al merge sobre `main` con **273 pruebas backend** y **64 Playwright**; merge local `d3ff406`. `main` se publicó en `origin` (`95381b0`) y la CI hospedada quedó verde (run 46204188355).
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.

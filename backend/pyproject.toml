@@ -9,6 +9,7 @@ dependencies = [
     "psycopg[binary]==3.3.9",
     "sqlalchemy==2.0.55",
     "uvicorn==0.54.0",
+    "websockets==16.0",
 ]
 
 [dependency-groups]

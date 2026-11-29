@@ -9,6 +9,7 @@ import type { ReactNode } from "react";
 import { AnswerEditor, QuestionStem, isAnswered } from "./answers";
 import type { AnswerDraft, AnswerValue } from "./answers";
 import type { AttemptView } from "./client";
+import { PausePanel } from "./support";
 
 const WARNING_WINDOW_MS = 5 * 60 * 1000;
 
@@ -77,12 +78,21 @@ interface AttemptPlayerProps {
   drafts: Record<string, AnswerDraft>;
   onAnswer: (itemId: string, response: AnswerValue) => void;
   serverNow: () => number;
+  /** Effective deadline from the support endpoint when it is available. */
+  deadlineAt: string;
   sync: ReactNode;
   notice: string | null;
   banner: ReactNode;
   submitDisabled: boolean;
   submitBusy: boolean;
   onSubmitRequest: () => void;
+  /** Server pause state; the player swaps the question for the pause panel. */
+  paused: boolean;
+  pausedAt: string | null;
+  pendingCount: number;
+  extraAttempts: number;
+  supportBusy: boolean;
+  onCheckState: () => void;
 }
 
 export function AttemptPlayer({
@@ -90,12 +100,19 @@ export function AttemptPlayer({
   drafts,
   onAnswer,
   serverNow,
+  deadlineAt,
   sync,
   notice,
   banner,
   submitDisabled,
   submitBusy,
   onSubmitRequest,
+  paused,
+  pausedAt,
+  pendingCount,
+  extraAttempts,
+  supportBusy,
+  onCheckState,
 }: AttemptPlayerProps) {
   const [index, setIndex] = useState(0);
   const headingId = useId();
@@ -123,8 +140,23 @@ export function AttemptPlayer({
   return (
     <div className="space-y-4">
       <div className="grid gap-4 rounded-box border border-base-300 bg-base-100 p-4 sm:grid-cols-[auto_minmax(0,1fr)] sm:items-start sm:gap-8">
-        <Countdown deadlineAt={attempt.deadline_at} serverNow={serverNow} />
+        {paused ? (
+          <div className="space-y-1">
+            <p className="text-sm font-semibold">Tiempo restante</p>
+            <p className="text-xl font-bold">Detenido por la pausa</p>
+            <p className="text-sm leading-relaxed">
+              El servidor corre el plazo cuando se reanude el intento.
+            </p>
+          </div>
+        ) : (
+          <Countdown deadlineAt={deadlineAt} serverNow={serverNow} />
+        )}
         <div className="space-y-2">
+          {extraAttempts > 0 ? (
+            <p>
+              <span className="badge badge-info">Intento adicional autorizado</span>
+            </p>
+          ) : null}
           {sync}
           {notice ? (
             <p role="status" aria-live="polite" className="text-sm leading-relaxed">
@@ -137,48 +169,67 @@ export function AttemptPlayer({
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_19rem] lg:items-start">
         <div className="space-y-4">
           {banner}
-          <section aria-labelledby={headingId} className="card border border-base-300 bg-base-100">
-            <div className="card-body gap-5">
-              <div className="flex flex-wrap items-center gap-3 text-sm">
-                <span className="badge badge-outline">
-                  Pregunta {index + 1} de {total}
-                </span>
-                <span>Puntos: {formatPoints(current.max_points)}</span>
+          {paused ? (
+            <PausePanel
+              pausedAt={pausedAt}
+              deadlineAt={deadlineAt}
+              pendingCount={pendingCount}
+              extraAttempts={extraAttempts}
+              busy={supportBusy}
+              onCheckState={onCheckState}
+            />
+          ) : (
+            <section aria-labelledby={headingId} className="card border border-base-300 bg-base-100">
+              <div className="card-body gap-5">
+                <div className="flex flex-wrap items-center gap-3 text-sm">
+                  <span className="badge badge-outline">
+                    Pregunta {index + 1} de {total}
+                  </span>
+                  <span>Puntos: {formatPoints(current.max_points)}</span>
+                </div>
+                <h2
+                  id={headingId}
+                  ref={questionRef}
+                  tabIndex={-1}
+                  className="text-xl font-semibold leading-snug whitespace-pre-line"
+                >
+                  <QuestionStem item={current} />
+                </h2>
+                <AnswerEditor
+                  item={current}
+                  value={drafts[current.item_id]?.response}
+                  onChange={(response) => onAnswer(current.item_id, response)}
+                />
               </div>
-              <h2
-                id={headingId}
-                ref={questionRef}
-                tabIndex={-1}
-                className="text-xl font-semibold leading-snug whitespace-pre-line"
-              >
-                <QuestionStem item={current} />
-              </h2>
-              <AnswerEditor
-                item={current}
-                value={drafts[current.item_id]?.response}
-                onChange={(response) => onAnswer(current.item_id, response)}
-              />
-            </div>
-          </section>
+            </section>
+          )}
 
+          {/*
+            Submit stays reachable while the attempt is paused: the server accepts
+            a paused submission and the local drafts are never dropped.
+          */}
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <button
-              type="button"
-              className="btn min-h-11"
-              disabled={index === 0}
-              onClick={() => setIndex((previous) => Math.max(0, previous - 1))}
-            >
-              Anterior
-            </button>
-            <div className="flex flex-wrap gap-2">
+            {paused ? null : (
               <button
                 type="button"
                 className="btn min-h-11"
-                disabled={index === total - 1}
-                onClick={() => setIndex((previous) => Math.min(total - 1, previous + 1))}
+                disabled={index === 0}
+                onClick={() => setIndex((previous) => Math.max(0, previous - 1))}
               >
-                Siguiente
+                Anterior
               </button>
+            )}
+            <div className="flex flex-wrap gap-2">
+              {paused ? null : (
+                <button
+                  type="button"
+                  className="btn min-h-11"
+                  disabled={index === total - 1}
+                  onClick={() => setIndex((previous) => Math.min(total - 1, previous + 1))}
+                >
+                  Siguiente
+                </button>
+              )}
               <button
                 type="button"
                 className="btn btn-primary min-h-11"
