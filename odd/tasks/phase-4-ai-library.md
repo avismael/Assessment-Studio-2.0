@@ -21,11 +21,11 @@ Runners: pytest/Ruff on PostgreSQL; TypeScript/Oxlint/Vite/Playwright for the UI
 - Library items store metadata, license, alt text, source and review state (`draft → in_review → approved|rejected`). Only a curator approves; only the owner or a curator edits a draft; importing an approved item into the bank copies it as a new question version with attribution and audit.
 
 ## Tasks
-- [ ] T1 · S2/S6/S8 · migration `0013_ai_library`, provider adapters, job lifecycle, quota, sanitized inputs, candidate validation.
-- [ ] T2 · S3/S4 · rubric suggestion with per-criterion caps, justification and rejection paths; no write to grades.
-- [ ] T3 · S5 · curated library with review states, curator approval, import into the bank and attribution.
-- [ ] T4 · S1/S7 · UI: generation form and job status, candidate accept/edit/reject, rubric suggestion panel, library browse/review/import; disabled-provider explanation.
-- [ ] T5 · S1 · synthetic demo data, Playwright E2E for injection/over-max/disabled provider, gates, merge and push.
+- [x] T1 · S2/S6/S8 · migration `0013_ai_library`, provider adapters, job lifecycle, quota, sanitized inputs, candidate validation; commit `9af239c`.
+- [x] T2 · S3/S4 · rubric suggestion with per-criterion caps, justification and rejection paths; no write to grades; commit `9af239c`.
+- [x] T3 · S5 · curated library with review states, curator approval, import into the bank and attribution; commit `9af239c`; image curation scoped out in `af5d7e0`.
+- [x] T4 · S1/S7 · UI: generation form and job status, candidate accept/edit/reject, rubric suggestion panel, library browse/review/import; disabled-provider explanation; commit `43be4e7`, fixes in `1c448b4`.
+- [x] T5 · S1 · synthetic demo data, Playwright E2E for injection/over-max/disabled provider, gates, merge and push; seed `59c17a3`.
 
 ## Log
 ### L1 — User request
@@ -35,3 +35,10 @@ F4 scope from `prompts/04-AI-LIBRARY.md`: "Adaptadores IA, jobs, candidatos y r�
 
 ### L2 — Baseline and decisions
 F3 is merged into local and remote `main` at `6c5f59c` with 316 backend tests and 98 Playwright tests. Added ADR-014 with the provider, job, quota, candidate, rubric and library decisions.
+
+### L3 — Verification and acceptance
+Two parallel workers built the backend (`9af239c`) and the frontend (`43be4e7`) against ADR-014, and the parent added a synthetic demo seed (`59c17a3`) with a finished job, two proposed candidates, three library items in different states and a curator account. A live browser run against the real backend created a generation job, received three candidates and listed the library, with no console errors.
+
+Independent verification found no contract, permission or quota defect, but two blockers and two scope gaps. The blockers were a `ruff format` violation in the WebSocket hub fix that rode along with the branch, and a blank `rationale` on candidate acceptance that reached the SQL check and surfaced as 503 instead of 422. The scope gaps were AI-01 missing the "indicador" input and MED-01 missing image curation. The first two were fixed in `57f48f2` and the UI findings in `1c448b4`; images were scoped out honestly in `af5d7e0` because storing files without object storage would be a fake feature. The correction also added optional `objective`/`indicator` (max 300, control characters rejected) and stopped marking an unchanged acceptance as `edited=true`.
+
+Verification also confirmed T06 (a rubric suggestion above the cap is rejected with no grade write), injection safety, timeout, atomic quota under concurrency, curator-only approval and field-by-field contract alignment with `client.ts`. Evidence: **389 backend tests** and **122 Playwright tests** in Chromium and Firefox, plus 34 durable verifier probes.

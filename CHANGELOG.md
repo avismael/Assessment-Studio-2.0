@@ -30,6 +30,10 @@
 - F3: pausa y reanudación con plazo del servidor, extensión autorizada, nuevo intento y reemplazo de ítem sólo antes de responder; auditoría append-only por comando.
 - F3: portal estudiantil con preflight de capacidades sin cámara, emisión de eventos, aviso de pausa sin perder respuestas y bandeja de mensajes.
 - F3 completada: **316 pruebas backend** y **98 Playwright** en Chromium y Firefox, verificación independiente con un blocker corregido y merge local `ec26ff6`.
+- F4: adaptadores de IA (`disabled` por defecto y `synthetic` determinista), jobs con estados, cuota diaria, timeout y validación estricta de salida.
+- F4: candidatos con aceptar/editar/rechazar y creación de la pregunta sólo con aprobación docente; sugerencia de puntuación por criterio acotada por el servidor, sin decidir la nota.
+- F4: biblioteca curada con licencia, texto alternativo, revisión de curaduría e importación al banco con atribución.
+- F4 completada: **389 pruebas backend** y **122 Playwright**, 34 probes independientes, imagen fuera de alcance documentada en ADR-014.
 
 ## 0.1.0 — 2026-11-26
 - Baseline documental de proyecto nuevo, daisyUI, monolito modular y contratos iniciales.
