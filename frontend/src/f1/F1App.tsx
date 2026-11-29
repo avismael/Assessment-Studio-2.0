@@ -11,6 +11,7 @@ import { LivePanel } from "../f3/LivePanel";
 import { AiWorkspace } from "../f4/AiWorkspace";
 import { HybridWorkspace } from "../f5/HybridWorkspace";
 import { AnalyticsWorkspace } from "../f6/AnalyticsWorkspace";
+import { ClassroomPanel } from "../f7/ClassroomPanel";
 import { LoginScreen } from "./LoginScreen";
 
 export function F1App() {
@@ -81,6 +82,10 @@ export function F1App() {
 
   if (pathname.startsWith("/app/f6")) {
     return <AnalyticsWorkspace session={session} />;
+  }
+
+  if (pathname.startsWith("/app/f7")) {
+    return <ClassroomPanel session={session} />;
   }
 
   return (

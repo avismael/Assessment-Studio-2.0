@@ -26,6 +26,7 @@ import {
 import type { AccessGrant, AttemptSupport, AttemptView, Receipt } from "./client";
 import { ReceiptPanel, SyncIndicator } from "./panels";
 import type { SyncState } from "./panels";
+import { OfflineNotice } from "./OfflineNotice";
 import { CapabilityPreflight } from "./preflight";
 import { MessageInbox, SignalsNote } from "./support";
 import {
@@ -1054,6 +1055,7 @@ export function StudentPortal() {
   return (
     <>
       <FrameNotice />
+      <OfflineNotice />
       <StudentPortalBody />
     </>
   );

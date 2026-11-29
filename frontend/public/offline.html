@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="es-SV">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#f1f5f9" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#0f172a" media="(prefers-color-scheme: dark)" />
+    <meta name="robots" content="noindex" />
+    <title>Sin conexión | Assessment Studio 2.0</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --surface: #f1f5f9;
+        --card: #ffffff;
+        --text: #1e293b;
+        --border: #e2e8f0;
+        --primary: #4f46e5;
+        --primary-text: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --surface: #0f172a;
+          --card: #1e293b;
+          --text: #f1f5f9;
+          --border: #334155;
+          --primary: #a5b4fc;
+          --primary-text: #1e1b4b;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--surface);
+        color: var(--text);
+        font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+        font-size: 16px;
+        line-height: 1.6;
+      }
+      main {
+        width: 100%;
+        max-width: 40rem;
+        padding: 24px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: var(--card);
+      }
+      h1 {
+        margin: 0 0 12px;
+        font-size: 32px;
+        line-height: 1.2;
+      }
+      p {
+        margin: 0 0 12px;
+      }
+      ul {
+        margin: 0 0 16px;
+        padding-inline-start: 24px;
+      }
+      button {
+        min-height: 44px;
+        padding: 12px 20px;
+        border: 0;
+        border-radius: 10px;
+        background: var(--primary);
+        color: var(--primary-text);
+        font: inherit;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      :focus-visible {
+        outline: 2px solid var(--primary);
+        outline-offset: 3px;
+      }
+      .note {
+        font-size: 14px;
+        opacity: 0.9;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Sin conexión</h1>
+      <p>
+        Esta pantalla todavía no se puede abrir porque la aplicación necesita la conexión. La
+        primera visita a cada sección requiere red; después, el inicio y la guía quedan guardados
+        en este dispositivo.
+      </p>
+      <ul>
+        <li>Las respuestas que ya guardaste siguen en este dispositivo y se envían al volver la conexión.</li>
+        <li>El servidor decide el plazo de la evaluación: una entrega fuera de plazo no se acepta.</li>
+        <li>No cierres la pestaña de una evaluación en curso; la cola espera la red en el mismo equipo.</li>
+      </ul>
+      <p class="note">
+        Si estás en una evaluación, avisá a tu docente. No borres los datos del navegador: la cola
+        de respuestas vive en este equipo hasta que el servidor la confirme.
+      </p>
+      <button type="button" onclick="location.reload()">Reintentar</button>
+    </main>
+  </body>
+</html>
