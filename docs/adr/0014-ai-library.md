@@ -25,7 +25,11 @@ F4 prepara generación asistida y sugerencia de puntuación sin convertir la IA 
 
 ## Biblioteca curada
 
-`draft → in_review → approved | rejected`. Sólo curaduría aprueba o rechaza; el autor edita su borrador. Importar un ítem aprobado al banco crea una versión nueva con atribución y auditoría. Metadatos obligatorios: materia, licencia, texto alternativo cuando hay imagen y fuente.
+`draft → in_review → approved | rejected`. Sólo curaduría aprueba o rechaza; el autor edita su borrador. Importar un ítem aprobado al banco crea una versión nueva con atribución y auditoría. Metadatos obligatorios: materia, licencia y fuente; `alt_text` se guarda como metadato de accesibilidad.
+
+**Imágenes fuera de F4.** MED-01 menciona contenidos e imágenes curadas. F4 entrega el contenido y deja `alt_text` listo, pero no almacena ni sirve archivos: agregar una carga de imágenes sin almacenamiento de objetos sería una función falsa. La curación de imágenes llega con el almacenamiento de objetos y sus permisos, en una fase posterior, junto con la política de retención. Esta desviación queda registrada aquí y en el roadmap.
+
+**Alcance de importación y lectura.** Importar al banco es una acción docente, porque crea una pregunta con autor; curaduría aprueba y rechaza pero no importa. El estudiante no tiene acceso a la biblioteca en F4 porque no existen adjuntos que consumir; se revisará con las imágenes.
 
 ## Fuera de F4
 
