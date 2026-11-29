@@ -1393,11 +1393,13 @@ def test_all_types_state_has_no_answer_material(env):
     ).json()
     assert len(state["items"]) == 8
     blob = json.dumps(state)
+    # Numeric answers are checked as JSON values: a bare "3.5" also occurs
+    # inside ISO timestamps such as 03:23:33.521502Z.
     for secret in (
         "verde",
         "agua",
         "aire",
-        "3.5",
+        '"3.5"',
         '"correct"',
         "answer_key",
         '"accepted"',
