@@ -15,6 +15,7 @@ from app.auth.api import router as staff_router
 from app.auth.domain import fresh_token, hash_password
 from app.grading.api import router as grading_router
 from app.health import router as health_router
+from app.hybrid.api import router as hybrid_router
 from app.library.api import router as library_router
 from app.questions.api import router as questions_router
 from app.support.api import router as support_router
@@ -89,6 +90,7 @@ def create_app(
     app.include_router(assessments_router)
     app.include_router(attempts_router)
     app.include_router(grading_router)
+    app.include_router(hybrid_router)
     app.include_router(library_router)
     app.include_router(questions_router)
     app.include_router(support_router)

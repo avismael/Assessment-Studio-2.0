@@ -7,6 +7,7 @@ dependencies = [
     "argon2-cffi==25.1.0",
     "fastapi==0.165.0",
     "psycopg[binary]==3.3.9",
+    "qrcode==8.2",
     "sqlalchemy==2.0.55",
     "uvicorn==0.54.0",
     "websockets==16.0",
