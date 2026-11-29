@@ -9,10 +9,12 @@ from sqlalchemy.exc import ArgumentError
 from app.academics.api import router as academics_router
 from app.ai.api import router as ai_router
 from app.ai.providers import provider_from_env
+from app.analytics.api import router as analytics_router
 from app.assessments.api import router as assessments_router
 from app.attempts.api import router as attempts_router
 from app.auth.api import router as staff_router
 from app.auth.domain import fresh_token, hash_password
+from app.gradebook.api import router as gradebook_router
 from app.grading.api import router as grading_router
 from app.health import router as health_router
 from app.hybrid.api import router as hybrid_router
@@ -87,9 +89,11 @@ def create_app(
     app.include_router(staff_router)
     app.include_router(academics_router)
     app.include_router(ai_router)
+    app.include_router(analytics_router)
     app.include_router(assessments_router)
     app.include_router(attempts_router)
     app.include_router(grading_router)
+    app.include_router(gradebook_router)
     app.include_router(hybrid_router)
     app.include_router(library_router)
     app.include_router(questions_router)

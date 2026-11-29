@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
@@ -288,6 +289,14 @@ def indexes(engine, table):
         }
 
 
+def config_heads(config) -> str:
+    """Return the current Alembic head so later phases keep this probe valid."""
+
+    heads = ScriptDirectory.from_config(config).get_heads()
+    assert len(heads) == 1, heads
+    return heads[0]
+
+
 def upgrade(config, engine, target):
     with engine.begin() as conn:
         config.attributes["connection"] = conn
@@ -306,10 +315,9 @@ def test_probe_upgrade_preserves_0013_data(migrated):
     }.issubset(tables(engine))
     assert snapshot(engine) == before
     with engine.connect() as conn:
-        assert (
-            conn.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-            == "0014_hybrid"
-        )
+        assert conn.execute(
+            text("SELECT version_num FROM alembic_version")
+        ).scalar_one() == config_heads(config)
 
 
 def test_probe_declared_constraints(migrated):

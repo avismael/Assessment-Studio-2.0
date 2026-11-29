@@ -754,3 +754,93 @@ respuesta de hojas, versiones o impresión incluye claves de respuesta.
 
 Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
 `uv run --locked pytest tests/test_hybrid_migration.py tests/test_hybrid_variants.py tests/test_hybrid_print.py tests/test_hybrid_paper.py tests/test_hybrid_equivalence.py`.
+
+## Libro de notas, analítica y repaso · F6
+
+La revisión `0015_analytics` agrega `grading_policies`, `gradebook_entries` y
+`review_drafts` sin modificar tablas anteriores. Las políticas son versionadas
+por institución y período; publicar congela la fila y el índice parcial permite
+una sola política publicada por período. Los pesos se guardan como arreglo
+`{category, weight}` y PostgreSQL rechaza una política publicada cuyos pesos no
+sumen 100. Las entradas referencian estudiante, política, asignación e intento
+con claves foráneas compuestas por institución; una recuperación debe referenciar
+una entrada original. El `downgrade` elimina solo lo agregado por F6.
+
+### Analítica (ANA-01, T11)
+
+`GET /api/v1/tenants/{tenant_id}/assignments/{assignment_id}/analytics`
+acepta `policy=last|best|selected` (por defecto `last`) y, solo con `selected`,
+`attempt_id`. Docente propietario del grupo, administración, dirección y
+supervisión pueden leer; otro docente recibe `404` y otra institución `404`.
+El intento oficial se elige entre intentos `graded` de la versión publicada
+actual de la asignación: `last` el más reciente, `best` el de mayor nota y
+`selected` el intento explícito. Los intentos de otra versión, pendientes o sin
+calificar no entran y se informan como faltantes. La respuesta nunca incluye
+claves de respuesta, NIE ni identidad de estudiantes; solo números agregados e
+identificadores de ítem (`version_items.id`).
+
+Indicadores por ítem: `correct_rate` (solo tipos dicotómicos), `partial_rate`
+(puntos/máximos sobre respondidas), `difficulty` (proporción de logro; menor es
+más difícil), `answered`, `distractors` (solo selección simple y múltiple; en
+múltiple la suma de porcentajes puede superar 1), `discrimination` y `flags`
+(`hard` si la proporción de logro es menor o igual que 0.35; `review` si la
+discriminación es negativa). Con `selected`, la muestra es el intento indicado y
+`missing` es 0. La discriminación es la correlación ítem-total
+corregida y solo se calcula con `n >= 10`, al menos dos ítems y varianza del
+ítem y del resto mayores que cero. `reliability` calcula alfa de Cronbach sobre
+la matriz completa de intentos con todos los ítems respondidos, solo con
+`K >= 2`, `n >= 20` y varianza total mayor que cero. Cuando una guarda no se
+cumple, el valor es `null` y `reason` es `insufficient_n`, `no_variance` o
+`insufficient_items`; el cliente debe mostrar "no calculable" y nunca presentar
+alfa como prueba de validez.
+
+### Libro y políticas
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `POST /gradebook/policies` | Administrador; `{period_label, weights, absent_as_zero, recovery_precedence}`; crea un borrador con `version` siguiente y exige pesos que sumen 100. |
+| `PATCH /gradebook/policies/{id}` | Administrador y solo mientras sea borrador; `409 policy_published` después de publicar. |
+| `POST /gradebook/policies/{id}/publish` | Administrador; congela la política. Un período ya publicado devuelve `409 policy_published`. |
+| `GET /gradebook/policies?period=` | Cualquier miembro con sesión vigente. |
+| `POST /gradebook/entries` | Docente sobre estudiantes de sus grupos (o del grupo de la asignación) y administrador. |
+| `GET /gradebook?period=&student=&group=` | Administración, dirección, supervisión y docente; el docente solo ve sus grupos. |
+| `GET /gradebook/export?period=&group=` | Mismo alcance; CSV con `Content-Disposition: attachment`. |
+
+Una entrada admite `evaluation`, `manual` o `recovery` y estado `absent`,
+`pending` o `confirmed`. Solo `confirmed` lleva puntos; `pending` y `absent`
+conservan `points: null` y nunca se convierten en cero salvo que la política
+publicada tenga `absent_as_zero`. Un `recovery` debe indicar `supersedes_id` de
+una entrada del mismo estudiante y período; con precedencia `original` se
+ignora para el cálculo, con precedencia `recovery` reemplaza a la original en
+el cálculo y ambas filas quedan almacenadas. Cada escritura de entrada registra
+`gradebook.entry.create` con actor, estado, fuente y puntos; las políticas
+registran `gradebook.policy.create`, `.update` y `.publish`.
+
+`GET /gradebook` devuelve `{period, policy, entries, totals}`. Cada total por
+estudiante incluye `weighted` (solo entradas confirmadas, categoría ponderada y
+escala 0–10), `final` (`null` si hay pendientes o ausentes sin regla de cero),
+las listas `pending` y `absent`, y el conteo `confirmed`. El fixture numérico
+8×0.4 + 7×0.6 devuelve `"7.40"`. La exportación ordena de forma estable por
+apellido, nombre, NIE, categoría y etiqueta, y aplica protección de fórmulas a
+todas las celdas.
+
+### Repaso de ítems difíciles (ANA-02)
+
+`POST /assignments/{assignment_id}/review-draft` (docente propietario) recibe
+`{item_ids}` con identificadores de la versión publicada actual, valida la
+selección y crea una **evaluación borrador nueva** del mismo tipo de materia que
+referencia las mismas versiones de pregunta con sus máximos. Devuelve
+`{draft_id, review_draft_id, item_count, item_ids}`, donde `item_ids` son los
+identificadores de la versión fuente realmente referenciados, en el orden de
+posición del examen. No copia claves y no publica nada.
+
+La identidad del borrador es la selección normalizada: `review_drafts` guarda
+un `selection_hash` SHA-256 determinista y la unicidad es `(institución,
+asignación, selection_hash)`. La misma selección, en cualquier orden, es
+idempotente y devuelve el mismo borrador; una selección distinta crea otra
+evaluación borrador y otra fila, y el borrador anterior conserva su selección.
+Una selección inválida se rechaza con `422` aunque ya exista un borrador para la
+asignación. Administración recibe `403`; otro docente `404`.
+
+Con PostgreSQL 17 descartable y `TEST_DATABASE_URL`:
+`uv run --locked pytest tests/test_analytics_migration.py tests/test_analytics_api.py tests/test_analytics_guards.py tests/test_gradebook_api.py tests/test_review_draft.py`.
