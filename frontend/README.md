@@ -437,3 +437,80 @@ errores `409 entry_conflict` y `422 invalid_entry`. `tests/f5-iframe.spec.ts` si
 prueba que embebe `/app/estudiante` y comprueba el aviso, la ausencia del aviso fuera del marco y
 que el enlace abre otra pestaña sin mover la página contenedora. Ninguno prueba la base de datos,
 las cookies, el QR ni el CSS de impresión.
+
+## Libro, analítica y repaso F6
+
+`/app/f6` expone cuatro pestañas dentro de la sesión de personal: **Analítica**, **Libro**,
+**Exportación** y **Repaso**. La ruta la monta el shell con `AnalyticsWorkspace` de
+`src/f6/AnalyticsWorkspace.tsx` y recibe la `Session` de `src/api.ts`. Todas las pestañas declaran
+el mismo límite: el intento oficial es sólo para analítica, un indicador sin denominador válido se
+muestra como «No calculable» con su motivo, la ausencia no es cero y nada se publica
+automáticamente.
+
+1. **Analítica.** Con una asignación elegida, el selector superior fija la política del intento
+   oficial (`last`, `best` o `selected`). `selected` exige elegir un intento de la lista real de
+   `GET .../assignments/{aid}/attempts`: la UI no lo infiere ni envía `attempt_id` con otra
+   política, y el servidor rechaza ambas cosas. La vista muestra siempre `n` elegibles, respondidos
+   y faltantes, y la tabla por ítem con acierto, parcial, dificultad, discriminación, banderas y
+   respuestas contabilizadas. Si la API devuelve `null`, la celda dice «No calculable» y el código
+   del motivo (`insufficient_n`, `no_variance`, `insufficient_items`); nunca se imprime un número
+   inventado. Los distractores llegan como `{option_id, count, share}` sin etiqueta: la UI usa
+   A/B/C en el orden declarado, muestra el conteo y el porcentaje en una barra y deja el id en el
+   `title`. El bloque de confiabilidad informa alfa, `K` y `n` con la misma regla y advierte que el
+   alfa no prueba validez. Una discriminación negativa se marca para revisión; la UI no afirma que
+   la clave esté mal.
+2. **Libro.** Lista las políticas por período con versión y estado (`status`: `draft` o
+   `published`). El editor sólo acepta categorías en la forma que valida el servidor (minúsculas,
+   números, guion o guion bajo) y pesos que sumen 100 %; muestra la suma actual y bloquea el
+   guardado. Crear usa `POST .../gradebook/policies`, editar un borrador `PATCH
+   .../policies/{id}` (el servidor responde `409 policy_published` si ya está publicada) y publicar
+   pide confirmación explícita con `POST .../policies/{id}/publish`. La precedencia de recuperación
+   es `original` o `recovery`, los dos valores del servidor. Las entradas muestran estudiante,
+   categoría, etiqueta, puntos, máximo, estado, origen y si recupera otra entrada; los estados son
+   `Ausente`, `Pendiente` y `Confirmada`, y una entrada sin puntos imprime «—», nunca `0.00`. La
+   tabla de totales es la del servidor por estudiante (`weighted`, `final`, `confirmed`, `pending`,
+   `absent`): la nota ponderada usa sólo confirmadas, las pendientes no entran en el cálculo y las
+   ausentes tampoco suman; la nota final queda vacía mientras exista una pendiente o una ausencia
+   que la política no declare cero. El formulario manual envía `policy_id`, `student_id`,
+   `period_label`, `category`, `source` (`evaluation`, `manual` o `recovery`), `label`, `points`,
+   `max_points` y `status`, más `assignment_id` cuando el origen es evaluación y `supersedes_id`
+   cuando el origen es recuperación; sólo una entrada confirmada lleva puntos.
+3. **Exportación.** Descarga el CSV con la cookie de la sesión (`GET
+   .../gradebook/export?period=&group=`), sin enlace público, y el período es obligatorio en la
+   API. El texto explica que el servidor filtra por institución, grupo y período y que cada celda
+   sale con protección de fórmulas para que una hoja de cálculo no ejecute el contenido.
+4. **Repaso.** Toma los ítems difíciles de la vista de analítica (bandera `hard` del servidor,
+   acierto de 35 % o menos o dificultad de 0.65 o más), exige al menos un ítem y una confirmación
+   explícita, y crea un borrador con `POST .../assignments/{aid}/review-draft` y `{item_ids}`. La
+   respuesta sólo trae `draft_id`, `review_draft_id` e `item_count`: la UI muestra el borrador, su
+   estado no publicado y los ítems elegidos, y declara que no incluye claves de respuesta y que no
+   se publicó nada.
+
+**Roles.** La administración crea y publica políticas y también registra entradas; docencia
+registra entradas y crea el borrador de repaso. El comité, la dirección y la supervisión consultan
+la analítica, el libro y la exportación, pero sus controles de escritura no se renderizan. El
+servidor valida cada llamada de todos modos: el comité no está en los roles de lectura de la
+analítica ni del libro.
+
+**Campos reales consumidos.** Analítica: `assignment` (`id`, `code`, `group_id`,
+`exam_version_id`, `version`), `policy`, `n` (`eligible`, `answered`, `missing`), `items[]`
+(`item_id`, `position`, `type`, `max_points`, `correct_rate`, `partial_rate`, `answered`,
+`distractors[{option_id, count, share}]`, `difficulty`, `discrimination`, `flags`, `reason`),
+`reliability` (`alpha`, `k`, `n`, `reason`) y `generated_at`. Políticas: `id`, `period_label`,
+`version`, `status`, `weights[{category, weight}]`, `absent_as_zero`, `recovery_precedence`,
+`created_at`, `published_at`. Libro: `period`, `policy`, `entries[]` (`id`, `policy_id`,
+`student_id`, `period_label`, `category`, `source`, `assignment_id`, `attempt_id`, `label`,
+`points`, `max_points`, `status`, `supersedes_id`, `created_at`) y `totals[]` (`student_id`,
+`external_id`, `first_name`, `last_name`, `weighted`, `final`, `pending`, `absent`, `confirmed`).
+Borrador de repaso: `draft_id`, `review_draft_id`, `item_count`. Los nombres de estudiante del
+libro salen de la nómina del grupo porque la entrada no los repite.
+
+`tests/f6-analytics.spec.ts` cubre con `page.route` las formas anteriores: tabla de analítica con
+`n`, acierto, dificultad y una discriminación `null` con su motivo, barra de distractores por
+`share` y bloque de confiabilidad con la advertencia de validez; creación de una política por
+administración con validación de pesos que deben sumar 100, edición de borrador por `PATCH` y
+publicación con confirmación; estados ausente, pendiente y cero confirmado separados; totales por
+estudiante con 7.40 y pendientes o ausentes informados aparte; exportación CSV con período y grupo
+en la consulta; creación del borrador de repaso con `item_ids`, id devuelto y ausencia de claves y
+de publicación; modo de sólo lectura de dirección; y registro manual de una entrada con estado
+pendiente. No prueba la base de datos, el alfa real, las cookies ni la autorización del servidor.

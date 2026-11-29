@@ -10,6 +10,7 @@ import { TeacherWorkspace } from "../f2/teacher/TeacherWorkspace";
 import { LivePanel } from "../f3/LivePanel";
 import { AiWorkspace } from "../f4/AiWorkspace";
 import { HybridWorkspace } from "../f5/HybridWorkspace";
+import { AnalyticsWorkspace } from "../f6/AnalyticsWorkspace";
 import { LoginScreen } from "./LoginScreen";
 
 export function F1App() {
@@ -76,6 +77,10 @@ export function F1App() {
 
   if (pathname.startsWith("/app/f5")) {
     return <HybridWorkspace session={session} />;
+  }
+
+  if (pathname.startsWith("/app/f6")) {
+    return <AnalyticsWorkspace session={session} />;
   }
 
   return (
