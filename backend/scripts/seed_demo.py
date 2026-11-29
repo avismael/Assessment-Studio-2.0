@@ -44,6 +44,7 @@ USERS = {
     "teacher": (UUID("70000000-0000-4000-8000-000000000002"), "docente@demo.test"),
     "director": (UUID("70000000-0000-4000-8000-000000000003"), "direccion@demo.test"),
     "south": (UUID("70000000-0000-4000-8000-000000000004"), "admin.sur@demo.test"),
+    "curator": (UUID("70000000-0000-4000-8000-000000000005"), "curador@demo.test"),
 }
 
 STUDENTS = (
@@ -79,6 +80,9 @@ F3_ANSWER_BASE = "9d000000"
 F3_EVENT_BASE = "9e000000"
 F3_INCIDENT_BASE = "9f000000"
 F3_MESSAGE = UUID("a0000000-0000-4000-8000-000000000001")
+F4_LIBRARY_BASE = "a1000000"
+F4_JOB = UUID("a2000000-0000-4000-8000-000000000001")
+F4_CANDIDATE_BASE = "a3000000"
 F3_MESSAGE_TEXT = (
     "Si se corta la conexión, tus respuestas ya guardadas se conservan. "
     "Volvé a entrar con tu PIN y seguí donde estabas."
@@ -279,6 +283,7 @@ def main() -> None:
                 ("teacher", NORTH, "teacher"),
                 ("director", NORTH, "director"),
                 ("south", SOUTH, "admin"),
+                ("curator", NORTH, "curator"),
             )
             for key, tenant, role in roles:
                 conn.execute(
@@ -804,6 +809,190 @@ def main() -> None:
                 """),
                 {"tenant": NORTH, "assignment": F2_ASSIGNMENT},
             )
+
+            # F4 curated library and a finished synthetic generation job.
+            library_rows = (
+                {
+                    "position": 1,
+                    "type": "single_choice",
+                    "stem": "¿Qué fracción equivale a 0,5?",
+                    "body": {
+                        "options": [
+                            {"id": "a", "text": "1/2"},
+                            {"id": "b", "text": "1/3"},
+                            {"id": "c", "text": "2/5"},
+                        ]
+                    },
+                    "answer_key": {"correct": "a"},
+                    "points": Decimal("1.00"),
+                    "bloom": "remember",
+                    "difficulty": 1,
+                    "tags": ["fracciones", "biblioteca"],
+                    "license": "CC BY-SA 4.0",
+                    "alt_text": None,
+                    "source": "Banco sintético de demostración",
+                    "status": "approved",
+                },
+                {
+                    "position": 2,
+                    "type": "short_answer",
+                    "stem": "Escribe el resultado de 9 × 4.",
+                    "body": {},
+                    "answer_key": {
+                        "accepted": ["36", "treinta y seis"],
+                        "case_sensitive": False,
+                    },
+                    "points": Decimal("1.50"),
+                    "bloom": "apply",
+                    "difficulty": 2,
+                    "tags": ["multiplicación", "biblioteca"],
+                    "license": "CC BY 4.0",
+                    "alt_text": None,
+                    "source": "Banco sintético de demostración",
+                    "status": "in_review",
+                },
+                {
+                    "position": 3,
+                    "type": "numeric",
+                    "stem": "Calcula el perímetro de un cuadrado de 5 cm de lado.",
+                    "body": {},
+                    "answer_key": {"value": "20", "tolerance": "0.01"},
+                    "points": Decimal("2.00"),
+                    "bloom": "apply",
+                    "difficulty": 3,
+                    "tags": ["geometría", "biblioteca"],
+                    "license": "CC BY 4.0",
+                    "alt_text": None,
+                    "source": "Banco sintético de demostración",
+                    "status": "draft",
+                },
+            )
+            for row in library_rows:
+                approved = row["status"] == "approved"
+                conn.execute(
+                    text("""
+                        INSERT INTO library_items
+                            (id, tenant_id, subject_id, created_by, type, stem,
+                             body, answer_key, points, bloom, difficulty, tags,
+                             license, alt_text, source, status, reviewed_by,
+                             reviewed_at, review_note)
+                        VALUES
+                            (:id, :tenant, :subject, :author, :type, :stem,
+                             CAST(:body AS jsonb), CAST(:answer_key AS jsonb),
+                             CAST(:points AS numeric(6, 2)), :bloom, :difficulty,
+                             :tags, :license, :alt_text, :source, :status,
+                             :reviewer, :reviewed_at, :review_note)
+                        ON CONFLICT (id) DO NOTHING
+                    """),
+                    {
+                        "id": demo_id(F4_LIBRARY_BASE, row["position"]),
+                        "tenant": NORTH,
+                        "subject": SUBJECT_NORTH,
+                        "author": USERS["teacher"][0],
+                        "type": row["type"],
+                        "stem": row["stem"],
+                        "body": json_dumps(row["body"], ensure_ascii=False),
+                        "answer_key": json_dumps(row["answer_key"], ensure_ascii=False),
+                        "points": row["points"],
+                        "bloom": row["bloom"],
+                        "difficulty": row["difficulty"],
+                        "tags": row["tags"],
+                        "license": row["license"],
+                        "alt_text": row["alt_text"],
+                        "source": row["source"],
+                        "status": row["status"],
+                        "reviewer": USERS["curator"][0] if approved else None,
+                        "reviewed_at": seeded_at - timedelta(minutes=40)
+                        if approved
+                        else None,
+                        "review_note": "Aprobado en la demo sintética."
+                        if approved
+                        else None,
+                    },
+                )
+
+            conn.execute(
+                text("""
+                    INSERT INTO ai_jobs
+                        (id, tenant_id, kind, status, actor_user_id, request,
+                         result, attempts, latency_ms, tokens, cost_micros,
+                         correlation_id, created_at, started_at, finished_at)
+                    VALUES
+                        (:id, :tenant, 'generate_items', 'succeeded', :actor,
+                         CAST(:request AS jsonb), CAST(:result AS jsonb), 1, 12,
+                         0, 0, gen_random_uuid(), :created_at, :created_at,
+                         :created_at)
+                    ON CONFLICT (id) DO NOTHING
+                """),
+                {
+                    "id": F4_JOB,
+                    "tenant": NORTH,
+                    "actor": USERS["teacher"][0],
+                    "request": json_dumps(
+                        {
+                            "topic": "Fracciones equivalentes",
+                            "subject_id": str(SUBJECT_NORTH),
+                            "bloom": "remember",
+                            "difficulty": 2,
+                            "count": 2,
+                            "types": ["single_choice", "true_false"],
+                            "language": "es-SV",
+                            "points": "1.00",
+                        },
+                        ensure_ascii=False,
+                    ),
+                    "result": json_dumps({"candidates": 2}),
+                    "created_at": seeded_at - timedelta(minutes=25),
+                },
+            )
+            for position, payload in enumerate(
+                (
+                    {
+                        "type": "single_choice",
+                        "stem": "¿Cuál de estas fracciones equivale a 1/2?",
+                        "body": {
+                            "options": [
+                                {"id": "a", "text": "2/4"},
+                                {"id": "b", "text": "2/3"},
+                                {"id": "c", "text": "3/5"},
+                            ]
+                        },
+                        "answer_key": {"correct": "a"},
+                        "points": "1.00",
+                        "bloom": "remember",
+                        "difficulty": 1,
+                        "tags": ["fracciones"],
+                    },
+                    {
+                        "type": "true_false",
+                        "stem": "3/6 y 1/2 representan la misma cantidad.",
+                        "body": {},
+                        "answer_key": {"correct": True},
+                        "points": "1.00",
+                        "bloom": "understand",
+                        "difficulty": 2,
+                        "tags": ["fracciones"],
+                    },
+                ),
+                start=1,
+            ):
+                conn.execute(
+                    text("""
+                        INSERT INTO ai_candidates
+                            (id, tenant_id, job_id, position, payload, status)
+                        VALUES
+                            (:id, :tenant, :job, :position,
+                             CAST(:payload AS jsonb), 'proposed')
+                        ON CONFLICT (tenant_id, job_id, position) DO NOTHING
+                    """),
+                    {
+                        "id": demo_id(F4_CANDIDATE_BASE, position),
+                        "tenant": NORTH,
+                        "job": F4_JOB,
+                        "position": position - 1,
+                        "payload": json_dumps(payload, ensure_ascii=False),
+                    },
+                )
     finally:
         engine.dispose()
 
@@ -835,6 +1024,16 @@ def main() -> None:
         "abierta (2 ocurrencias), una resuelta y un mensaje sin leer."
     )
     print("Abrí el panel en http://localhost:5173/app/f3 con la cuenta docente.")
+    print("")
+    print("F4 · IA y biblioteca curada.")
+    print(
+        "Hay un job sintético terminado con dos candidatos propuestos y tres "
+        "ítems de biblioteca: aprobado, en revisión y borrador."
+    )
+    print(
+        "Cuenta de curaduría: curador@demo.test (aprueba o rechaza ítems). "
+        "Abrí http://localhost:5173/app/f4"
+    )
 
 
 if __name__ == "__main__":
