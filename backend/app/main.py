@@ -14,6 +14,9 @@ from app.auth.domain import fresh_token, hash_password
 from app.grading.api import router as grading_router
 from app.health import router as health_router
 from app.questions.api import router as questions_router
+from app.support.api import router as support_router
+from app.support.api import ws_router as support_ws_router
+from app.support.hub import Hub
 from app.tenancy.api import router as tenancy_router
 
 
@@ -58,6 +61,7 @@ def create_app(
     app = FastAPI(title="Assessment Studio 2.0", version="0.1.0", lifespan=lifespan)
     app.state.auth_engine = None
     app.state.auth_origin = None
+    app.state.support_hub = Hub()
     app.include_router(health_router)
     app.include_router(staff_router)
     app.include_router(academics_router)
@@ -65,6 +69,8 @@ def create_app(
     app.include_router(attempts_router)
     app.include_router(grading_router)
     app.include_router(questions_router)
+    app.include_router(support_router)
+    app.include_router(support_ws_router)
     app.include_router(tenancy_router)
     return app
 

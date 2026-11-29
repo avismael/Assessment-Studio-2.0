@@ -457,6 +457,78 @@ corte: no hay ponderaciones por período, recuperación ni aprobación de comit�
 el CSV usa la asignación más reciente del grupo y no una libreta ponderada; la
 revisión manual se rechaza mientras el intento sigue activo.
 
+## Soporte en vivo, incidencias y comandos · F3
+
+F3 agrega supervisión proporcional sin cámara, biometría ni sanciones automáticas. La migración `0012_support` y los nuevos endpoints conservan el contrato de intentos de F2: `GET /student/attempts/{id}` sigue devolviendo exactamente los mismos campos y el estado de soporte se consulta en una ruta aditiva separada.
+
+```sh
+# con PostgreSQL 17 descartable y TEST_DATABASE_URL
+uv run --locked pytest tests/test_support_migration.py tests/test_support_events.py \
+  tests/test_support_commands.py tests/test_support_live.py tests/test_support_ws.py
+```
+
+### Esquema
+
+La revisión `0012_support` agrega `attempt_events`, `incidents`, `attempt_messages`, `attempt_commands` y `assignment_sequences`, y añade `paused_at`, `paused_seconds`, `extra_attempts` y `last_sequence` a `attempts`. El descenso elimina solo lo agregado y conserva los datos de `0011_grading`.
+
+| Tabla | Restricciones clave |
+|---|---|
+| `attempt_events` | Evento técnico crudo; `event_uuid` único por institución e intento; `payload` JSONB objeto; clave foránea compuesta al intento. |
+| `incidents` | Una incidencia abierta por `(institución, intento, tipo)` con índice único parcial; `severity` informativa/aviso/alerta; `occurrences >= 1`; resolución coherente con actor, hora y nota. |
+| `attempt_messages` | Mensaje de 1–500 caracteres con autor, fecha y acuse opcional; acuse idempotente. |
+| `attempt_commands` | Comando aplicado con motivo, actor, resultado e `idempotency_key` única por institución; hash SHA-256 del cuerpo. |
+| `assignment_sequences` | Contador por asignación con clave compuesta y clave foránea compuesta; se incrementa con bloqueo de fila por cada evento emitido. |
+
+### Eventos del estudiante
+
+`POST /api/v1/student/attempts/{attempt_id}/events` acepta cookie estudiantil, `Origin` exacto y `X-CSRF-Token`, y solo el intento propio. Recibe de 1 a 50 eventos `{event_id, type, occurred_at, payload?}`. Los tipos válidos son `visibility_hidden`, `visibility_visible`, `fullscreen_exit`, `fullscreen_enter`, `heartbeat_missed`, `network_lost`, `network_restored`, `camera_unavailable`, `permission_denied` y `preflight_failed`; `occurred_at` debe incluir zona horaria y el `payload` no puede superar 2 KB serializados.
+
+La respuesta es `{accepted, duplicates, incidents}`. La deduplicación es por `(institución, intento, event_uuid)`: un reenvío no escribe nada. Las incidencias lógicas se agregan por tipo: `visibility_hidden`/`fullscreen_exit` → `focus_lost`; `heartbeat_missed`/`network_lost` → `connection_lost`; `camera_unavailable`/`permission_denied` → `camera_issue`; `preflight_failed` → `preflight_issue`. Los demás eventos se guardan sin abrir incidencia. Un lote inválido devuelve `422` sin escritura parcial; un intento entregado, vencido o cerrado devuelve `409 attempt_closed`. Ningún evento cambia el estado, pausa, califica ni sanciona.
+
+### Estado de soporte del estudiante
+
+`GET /api/v1/student/attempts/{attempt_id}/support` es una ruta aditiva que devuelve `{attempt_id, status, paused, paused_at, extra_attempts, deadline_at, messages}` con hasta 20 mensajes, del más antiguo al más reciente. Cada mensaje expone `id`, `body`, `created_at` y `acknowledged_at`; nunca incluye respuestas, claves, notas ni NIE. `POST /api/v1/student/attempts/{attempt_id}/messages/{message_id}/ack` acusa recibo con `Origin` y CSRF y devuelve `{message_id, acknowledged_at}`; un mensaje de otro intento devuelve `404`.
+
+Una pausa congela solo el autoguardado: `PUT .../answers/...` responde `409 attempt_paused` y conserva las respuestas ya guardadas. La entrega sigue permitida mientras el intento está pausado y no se pierde ninguna respuesta.
+
+### Panel en vivo y línea de tiempo
+
+| Ruta bajo `/api/v1/tenants/{tenant_id}` | Permiso |
+|---|---|
+| `GET /assignments/{id}/live` | Docente autor de la asignación, administración, dirección y supervisión. Docente no autor recibe `404`; otros roles, `403`. |
+| `GET /attempts/{id}/timeline` | Mismo alcance que el panel. |
+| `POST /attempts/{id}/commands` | Docente autor, administración y supervisión. Dirección y otros roles reciben `403`; docente no autor, `404`. |
+| `POST /incidents/{id}/resolve` | Mismo alcance que los comandos. |
+
+El panel devuelve la asignación y el último intento de cada inscrito con `connection`, `last_seen_at`, `paused`, `deadline_at`, respuestas contestadas/total, incidencias abiertas y mensajes sin acusar. `connection` es `offline` si el último contacto supera 5 minutos, `stale` si supera 90 segundos en un intento activo, y `connected` en otro caso. Incluye `student.external_id` como identificador institucional; no agrega un campo `nie` ni expone PIN, respuestas, claves ni notas.
+
+La línea de tiempo devuelve el intento con `unanswered_items` (ítems sin respuesta, con `item_id`, `position`, `type` y `stem` truncado a 200 caracteres, ordenados por posición), los últimos 200 eventos saneados (`type`, `occurred_at`, `received_at`, `payload`), incidencias, mensajes y comandos con `motive` y `actor_user_id`. Las colecciones están ordenadas por tiempo ascendente.
+
+### Comandos
+
+Cada comando exige `Idempotency-Key` de 8 a 128 caracteres, motivo de 1 a 500 y un `payload` objeto con la forma exacta del tipo. La misma clave con el mismo cuerpo devuelve el resultado guardado; la misma clave con otro cuerpo devuelve `409 command_conflict`. Cada comando aplicado registra un evento append-only en `audit_events` con actor, acción `attempt.<tipo>`, motivo y resultado. Un error `4xx` no deja filas de comando, mensaje ni auditoría.
+
+| Comando | Efecto |
+|---|---|
+| `pause` | Solo en intento activo y no pausado; fija `paused_at`. |
+| `resume` | Solo si está pausado; suma el tiempo transcurrido a `paused_seconds` y al plazo, y limpia `paused_at`. |
+| `message` | `{body}` de 1–500; crea el mensaje y devuelve `{message_id}`. |
+| `extend` | `{seconds}` de 60–3600; solo en intento activo; desplaza el plazo. |
+| `new_attempt` | Incrementa `extra_attempts`; el límite de inicio considera la suma de intentos extra del estudiante. |
+| `replace_item` | `{item_id, question_version_id}`; solo antes de responder y en intento activo. Exige el mismo `type` (`422 question_type_mismatch`), conserva la posición y toma `max_points` de la versión nueva. Si el ítem ya tiene respuesta devuelve `409 item_answered`. |
+
+La resolución de una incidencia exige nota de 1–500, fija `state='resolved'`, actor, hora y nota, audita `incident.resolve` y emite el evento correspondiente. Repetirla devuelve `409 incident_already_resolved` sin escribir.
+
+### WebSocket
+
+`WS /ws/v1/assignments/{assignment_id}` autentica con la cookie de personal y autoriza como el panel en vivo. Al conectar envía `{event_id, type: "snapshot", sequence, occurred_at, payload}`; luego emite `attempt_updated`, `incident_open`, `incident_resolved`, `message` y `command`. La secuencia es monótona por asignación y se persiste en `assignment_sequences` con bloqueo de fila dentro de la misma transacción que muta el estado; `attempts.last_sequence` refleja el último valor emitido para el intento. El servidor revalida sesión y membresía antes de cada emisión.
+
+Códigos de cierre: `4401` sin sesión, `4403` sin autorización, `4404` asignación desconocida y `4408` sesión o membresía revocada. El hub es en proceso: un reinicio, un salto de secuencia o un despliegue con más de una réplica obligan al cliente a reconstruir el estado por REST. La difusión entre instancias queda fuera de F3 hasta introducir Redis. `{"type": "ping"}` devuelve `{"type": "pong", "sequence"}`.
+
+### Límites de F3
+
+No hay cámara, video, capturas, grabación, biometría ni inferencia de atención. Las señales son técnicas e inciertas y no sancionan. La supervisión tiene alcance de institución en F3 (sin filtro por grupo asignado). El panel, la línea de tiempo y los comandos son solo de personal autenticado; ninguna respuesta o clave se transmite por WebSocket.
+
 ## Probar F1 con datos sintéticos
 
 Usá una base descartable, nunca una con datos reales. Después de

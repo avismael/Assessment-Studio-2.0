@@ -32,6 +32,10 @@ class AttemptClosed(Exception):
     """The attempt is no longer active."""
 
 
+class AttemptPaused(Exception):
+    """The attempt is paused and rejects autosave."""
+
+
 class RevisionConflict(Exception):
     def __init__(self, current: int):
         super().__init__("revision conflict")
@@ -83,6 +87,8 @@ class AttemptHeader:
     submitted_at: datetime | None
     assignment_code: str
     exam_version: int
+    paused_at: datetime | None = None
+    extra_attempts: int = 0
 
 
 @dataclass(frozen=True)
@@ -282,7 +288,8 @@ def _header(
     row = conn.execute(
         text("""
             SELECT att.id, att.status, att.started_at, att.deadline_at,
-                   att.submitted_at, a.code, v.version
+                   att.submitted_at, a.code, v.version, att.paused_at,
+                   att.extra_attempts
             FROM attempts AS att
             JOIN assignments AS a
               ON a.tenant_id = att.tenant_id AND a.id = att.assignment_id
@@ -314,7 +321,7 @@ def start_attempt(conn: Connection, session: Session) -> AttemptHeader | None:
     )
     active = conn.execute(
         text("""
-            SELECT id, deadline_at FROM attempts
+            SELECT id, deadline_at, paused_at FROM attempts
             WHERE tenant_id = :tenant
               AND assignment_id = :assignment
               AND student_id = :student
@@ -330,7 +337,12 @@ def start_attempt(conn: Connection, session: Session) -> AttemptHeader | None:
         },
     ).one_or_none()
     if active is not None:
-        if now < active.deadline_at:
+        effective = (
+            active.deadline_at + (now - active.paused_at)
+            if active.paused_at is not None
+            else active.deadline_at
+        )
+        if now < effective:
             header = _header(conn, session.tenant_id, session.student_id, active.id)
             if header is not None:
                 return header
@@ -357,8 +369,22 @@ def start_attempt(conn: Connection, session: Session) -> AttemptHeader | None:
         },
     )
     if used >= assignment.max_attempts:
-        # The expiry above is committed before the caller answers 409.
-        return None
+        extra = conn.scalar(
+            text("""
+                SELECT COALESCE(sum(extra_attempts), 0) FROM attempts
+                WHERE tenant_id = :tenant
+                  AND assignment_id = :assignment
+                  AND student_id = :student
+            """),
+            {
+                "tenant": session.tenant_id,
+                "assignment": session.assignment_id,
+                "student": session.student_id,
+            },
+        )
+        if used >= assignment.max_attempts + int(extra or 0):
+            # The expiry above is committed before the caller answers 409.
+            return None
     attempt_no = conn.scalar(
         text("""
             SELECT COALESCE(max(attempt_no), 0) + 1 FROM attempts
@@ -451,7 +477,10 @@ def attempt_state(
                 UPDATE attempts
                 SET last_seen_at = now(),
                     status = CASE
-                        WHEN status = 'active' AND deadline_at <= now()
+                        WHEN status = 'active' AND now() >= deadline_at
+                             + CASE WHEN paused_at IS NOT NULL
+                                    THEN now() - paused_at
+                                    ELSE interval '0' END
                         THEN 'expired' ELSE status END
                 WHERE tenant_id = :tenant
                   AND student_id = :student
@@ -523,7 +552,7 @@ def save_answer(
 ) -> tuple[int, datetime] | None:
     attempt = conn.execute(
         text("""
-            SELECT status, deadline_at FROM attempts
+            SELECT status, deadline_at, paused_at FROM attempts
             WHERE tenant_id = :tenant
               AND student_id = :student
               AND id = :attempt
@@ -537,6 +566,8 @@ def save_answer(
         return None
     if attempt.status != "active":
         raise AttemptClosed
+    if attempt.paused_at is not None:
+        raise AttemptPaused
     now = conn.scalar(text("SELECT now()"))
     if now >= attempt.deadline_at:
         conn.execute(
@@ -598,6 +629,13 @@ def save_answer(
             """),
             {"tenant": tenant_id, "item": item_id, "response": payload},
         ).one()
+    conn.execute(
+        text("""
+            UPDATE attempts SET last_seen_at = now()
+            WHERE tenant_id = :tenant AND id = :attempt
+        """),
+        {"tenant": tenant_id, "attempt": attempt_id},
+    )
     return row.revision, row.server_received_at
 
 
@@ -627,7 +665,8 @@ def submit_attempt(
 ) -> dict[str, Any] | None:
     attempt = conn.execute(
         text("""
-            SELECT att.id, att.status, att.deadline_at, a.code, v.version
+            SELECT att.id, att.status, att.deadline_at, att.paused_at,
+                   a.code, v.version
             FROM attempts AS att
             JOIN assignments AS a
               ON a.tenant_id = att.tenant_id AND a.id = att.assignment_id
@@ -657,7 +696,12 @@ def submit_attempt(
     if attempt.status in ("submitted", "graded"):
         raise SubmitConflict
     now = conn.scalar(text("SELECT now()"))
-    if attempt.status == "expired" or now >= attempt.deadline_at:
+    effective = (
+        attempt.deadline_at + (now - attempt.paused_at)
+        if attempt.paused_at is not None
+        else attempt.deadline_at
+    )
+    if attempt.status == "expired" or now >= effective:
         if attempt.status == "active":
             conn.execute(
                 text("""
