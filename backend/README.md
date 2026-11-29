@@ -621,12 +621,21 @@ resumen saneado de la solicitud. La cola real con worker llega en F7.
 Cuerpos: `{"kind": "generate_items", "request": {...}}` o
 `{"kind": "suggest_grade", "request": {"stem", "criteria": [{"criterion_id",
 "description", "max_points"}], "answer"}}`. La generación acepta `topic`
-(obligatorio), `instructions`, `level`, `subject`, `subject_id`, `bloom`,
+(obligatorio), `instructions`, `objective` e `indicator` (opcionales, 1–300
+caracteres cuando se envían), `level`, `subject`, `subject_id`, `bloom`,
 `difficulty`, `count` (1–10), `types`, `language` y `points`; un campo extra o
 un texto fuera de límite devuelve `422 invalid_request` sin crear job ni
 consumir cuota. Los textos se tratan como datos: se eliminan caracteres de
 control, se recortan espacios y nunca se interpretan como instrucciones.
 Tampoco se guardan claves, tokens ni datos personales.
+
+`objective` e `indicator` son referencias curriculares opcionales: se guardan
+saneadas en la solicitud, se pasan al proveedor y el proveedor sintético puede
+citarlas en el enunciado. A diferencia de `topic` e `instructions`, un carácter
+de control, un valor que no sea texto o más de 300 caracteres en ellos se
+rechaza con `422 invalid_request` en vez de limpiarse. La API nunca afirma
+alineación curricular: solo la registra cuando el docente envía el objetivo o
+el indicador; sin esa fuente no la inventa.
 
 Códigos de error persistidos: `provider_disabled`, `timeout`, `invalid_output`
 (la generación no pasó el validador de preguntas), `invalid_suggestion` (rúbrica
@@ -644,9 +653,10 @@ inválida) e `invalid_request`. Una salida inválida no crea candidatos.
 Aceptar con `{"payload": ...}` usa el contenido editado; sin cuerpo usa el
 candidato guardado. La materia sale de `subject_id` del job o del cuerpo de
 aceptación. Un `payload` inválido devuelve `422 invalid_question` sin escribir
-pregunta, versión ni auditoría. Un candidato ya decidido devuelve
-`409 candidate_decided`. Aceptar nunca publica un examen: solo agrega una
-versión normal al banco.
+pregunta, versión ni auditoría. Un `rationale` vacío o solo con espacios
+devuelve `422 invalid_request` y el candidato sigue en `proposed`. Un candidato
+ya decidido devuelve `409 candidate_decided`. Aceptar nunca publica un examen:
+solo agrega una versión normal al banco.
 
 ### Sugerencia de rúbrica (T06)
 

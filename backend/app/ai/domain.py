@@ -21,6 +21,8 @@ UNCERTAINTIES = ("low", "medium", "high")
 
 MAX_TOPIC = 500
 MAX_INSTRUCTIONS = 2000
+MAX_OBJECTIVE = 300
+MAX_INDICATOR = 300
 MAX_LEVEL = 64
 MAX_SUBJECT_LABEL = 160
 MAX_LANGUAGE = 16
@@ -44,6 +46,8 @@ GENERATION_KEYS = frozenset(
     {
         "topic",
         "instructions",
+        "objective",
+        "indicator",
         "subject_id",
         "subject",
         "level",
@@ -90,6 +94,22 @@ def _optional_text(value: Any, maximum: int) -> str | None:
     if value is None:
         return None
     return clean_text(value, maximum)
+
+
+def _curriculum_text(value: Any, maximum: int, field: str) -> str | None:
+    """Objective and indicator are optional, single-line and control-free."""
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise InvalidRequest(f"invalid {field}")
+    if any(unicodedata.category(character) == "Cc" for character in value):
+        raise InvalidRequest(f"invalid {field}")
+    text = " ".join(value.split())
+    if len(text) < 1:
+        raise InvalidRequest(f"invalid {field}")
+    if len(text) > maximum:
+        raise InvalidRequest(f"{field} too long")
+    return text
 
 
 def _strict_int(value: Any, minimum: int, maximum: int, message: str) -> int:
@@ -160,6 +180,8 @@ def _generation_request(raw: dict[str, Any]) -> dict[str, Any]:
     request: dict[str, Any] = {
         "topic": clean_text(raw["topic"], MAX_TOPIC),
         "instructions": _optional_text(raw.get("instructions"), MAX_INSTRUCTIONS),
+        "objective": _curriculum_text(raw.get("objective"), MAX_OBJECTIVE, "objective"),
+        "indicator": _curriculum_text(raw.get("indicator"), MAX_INDICATOR, "indicator"),
         "subject": _optional_text(raw.get("subject"), MAX_SUBJECT_LABEL),
         "level": _optional_text(raw.get("level"), MAX_LEVEL),
         "language": _optional_text(raw.get("language"), MAX_LANGUAGE) or "es-SV",

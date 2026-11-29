@@ -34,10 +34,21 @@ class DisabledProvider:
         raise ProviderDisabled("AI provider is disabled")
 
 
-def _stem(topic: str, position: int) -> str:
-    # Topic and instructions are data. They are embedded as plain text and
-    # never interpreted, so the output shape cannot change with their content.
-    return f"{topic} — ítem {position + 1}"
+def _stem(
+    topic: str,
+    position: int,
+    objective: str | None,
+    indicator: str | None,
+) -> str:
+    # Topic, objective and indicator are data. They are embedded as plain text
+    # and never interpreted, so the output shape cannot change with their
+    # content.
+    stem = f"{topic} — ítem {position + 1}"
+    if objective:
+        stem += f" · Objetivo: {objective}"
+    if indicator:
+        stem += f" · Indicador: {indicator}"
+    return stem
 
 
 def _candidate(
@@ -47,8 +58,10 @@ def _candidate(
     points: str,
     bloom: str,
     difficulty: int,
+    objective: str | None = None,
+    indicator: str | None = None,
 ) -> dict[str, Any]:
-    stem = _stem(topic, position)
+    stem = _stem(topic, position, objective, indicator)
     body: dict[str, Any]
     answer_key: dict[str, Any]
     if question_type == "single_choice":
@@ -118,6 +131,8 @@ class SyntheticProvider:
         bloom = request.get("bloom", "understand")
         difficulty = int(request.get("difficulty", 3))
         topic = request["topic"]
+        objective = request.get("objective")
+        indicator = request.get("indicator")
         return [
             _candidate(
                 types[position % len(types)],
@@ -126,6 +141,8 @@ class SyntheticProvider:
                 points,
                 bloom,
                 difficulty,
+                objective,
+                indicator,
             )
             for position in range(count)
         ]

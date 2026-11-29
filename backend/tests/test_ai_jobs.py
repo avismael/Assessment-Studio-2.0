@@ -529,6 +529,108 @@ def test_request_text_is_sanitized_and_invalid_requests_write_nothing(
         )
 
 
+def test_generation_accepts_objective_and_indicator(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with TestClient(app, base_url=ORIGIN) as teacher:
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        created = teacher.post(
+            jobs_path(ids["north"]),
+            json=generation(
+                2,
+                objective="  Comparar fracciones   equivalentes ",
+                indicator="Resuelve problemas con fracciones",
+            ),
+            headers=headers(csrf),
+        )
+        assert created.status_code == 202, created.text
+        job_id = created.json()["id"]
+        detail = teacher.get(f"{jobs_path(ids['north'])}/{job_id}").json()
+        assert detail["status"] == "succeeded", detail
+        assert detail["request"]["objective"] == "Comparar fracciones equivalentes"
+        assert detail["request"]["indicator"] == "Resuelve problemas con fracciones"
+        rows = teacher.get(f"{jobs_path(ids['north'])}/{job_id}/candidates").json()
+        assert len(rows) == 2
+        assert all(
+            "Resuelve problemas con fracciones" in row["payload"]["stem"]
+            for row in rows
+        )
+
+        boundary = teacher.post(
+            jobs_path(ids["north"]),
+            json=generation(1, objective="o" * 300),
+            headers=headers(csrf),
+        )
+        assert boundary.status_code == 202, boundary.text
+        boundary_detail = teacher.get(
+            f"{jobs_path(ids['north'])}/{boundary.json()['id']}"
+        ).json()
+        assert boundary_detail["request"]["objective"] == "o" * 300
+
+        omitted = teacher.post(
+            jobs_path(ids["north"]), json=generation(1), headers=headers(csrf)
+        )
+        assert omitted.status_code == 202, omitted.text
+        omitted_detail = teacher.get(
+            f"{jobs_path(ids['north'])}/{omitted.json()['id']}"
+        ).json()
+        assert omitted_detail["request"]["objective"] is None
+        assert omitted_detail["request"]["indicator"] is None
+
+    with engine.connect() as conn:
+        stored = conn.execute(
+            text("SELECT request::text FROM ai_jobs WHERE id = :id"),
+            {"id": job_id},
+        ).scalar_one()
+    assert "Comparar fracciones equivalentes" in stored
+    assert "Resuelve problemas con fracciones" in stored
+
+
+def test_generation_rejects_invalid_objective_and_indicator(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with TestClient(app, base_url=ORIGIN) as teacher:
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        rejected = (
+            {"objective": "x" * 301},
+            {"indicator": "x" * 301},
+            {"objective": "Objetivo\x00con control"},
+            {"indicator": "Indicador\ncon salto"},
+            {"objective": 42},
+            {"indicator": ["x"]},
+            {"objective": "   "},
+        )
+        for overrides in rejected:
+            response = teacher.post(
+                jobs_path(ids["north"]),
+                json=generation(1, **overrides),
+                headers=headers(csrf),
+            )
+            assert response.status_code == 422, (overrides, response.text)
+            assert response.json()["code"] == "invalid_request", response.text
+
+    with engine.connect() as conn:
+        assert conn.execute(text("SELECT count(*) FROM ai_jobs")).scalar_one() == 0
+        assert (
+            conn.execute(text("SELECT count(*) FROM ai_quota_usage")).scalar_one() == 0
+        )
+
+
+def test_synthetic_provider_uses_objective_and_indicator_deterministically() -> None:
+    provider = SyntheticProvider()
+    request = {
+        "topic": "Fracciones",
+        "count": 2,
+        "types": ["true_false"],
+        "points": "1.00",
+        "objective": "Objetivo sintético",
+        "indicator": "Indicador sintético",
+    }
+    first = provider.generate_items(request)
+    assert first == provider.generate_items(request)
+    assert all("Objetivo sintético" in item["stem"] for item in first)
+    assert all("Indicador sintético" in item["stem"] for item in first)
+    assert first[0]["stem"] != first[1]["stem"]
+
+
 def test_cross_tenant_roles_and_csrf_boundaries(scenario) -> None:
     app, ids, emails, engine = scenario
     with ExitStack() as stack:

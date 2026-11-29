@@ -39,7 +39,7 @@ class JobInput(BaseModel):
 
 
 class AcceptInput(BaseModel):
-    model_config = ConfigDict(extra="forbid")
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
 
     payload: dict[str, Any] | None = None
     rationale: Annotated[str | None, Field(min_length=1, max_length=500)] = None

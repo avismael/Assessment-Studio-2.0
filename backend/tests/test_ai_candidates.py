@@ -309,6 +309,42 @@ def test_invalid_accept_payload_writes_nothing(scenario) -> None:
         )
 
 
+def test_accept_rejects_blank_rationale_without_writing(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with TestClient(app, base_url=ORIGIN) as teacher:
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        job_id, candidates = make_job(teacher, csrf, ids["north"], ids["math"])
+        candidate = candidates[0]
+        rejected = teacher.post(
+            f"{candidate_path(ids['north'], candidate['id'])}/accept",
+            json={"rationale": "   "},
+            headers=headers(csrf),
+        )
+        assert rejected.status_code == 422, rejected.text
+        assert rejected.json()["code"] == "invalid_request"
+        unchanged = teacher.get(candidates_path(ids["north"], job_id)).json()
+        assert unchanged[0]["status"] == "proposed"
+        assert unchanged[0]["rationale"] is None
+
+    with engine.connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT status FROM ai_candidates WHERE id = :id"),
+                {"id": candidate["id"]},
+            ).scalar_one()
+            == "proposed"
+        )
+        assert conn.execute(text("SELECT count(*) FROM questions")).scalar_one() == 0
+        assert (
+            conn.execute(
+                text(
+                    "SELECT count(*) FROM audit_events WHERE action LIKE 'ai_candidate.%'"
+                )
+            ).scalar_one()
+            == 0
+        )
+
+
 def test_double_decide_returns_409(scenario) -> None:
     app, ids, emails, engine = scenario
     with TestClient(app, base_url=ORIGIN) as teacher:

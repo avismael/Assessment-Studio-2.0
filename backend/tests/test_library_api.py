@@ -296,7 +296,7 @@ def test_library_transitions_are_owner_then_curator(scenario) -> None:
 
 
 def test_reject_requires_curator_and_a_note(scenario) -> None:
-    app, ids, emails, _ = scenario
+    app, ids, emails, engine = scenario
     with ExitStack() as stack:
         teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
         curator = stack.enter_context(TestClient(app, base_url=ORIGIN))
@@ -327,14 +327,21 @@ def test_reject_requires_curator_and_a_note(scenario) -> None:
             ).status_code
             == 422
         )
-        assert (
-            curator.post(
-                f"{path}/{item['id']}/reject",
-                json={"note": "   "},
-                headers=headers(curator_csrf),
-            ).status_code
-            == 422
+        blank_note = curator.post(
+            f"{path}/{item['id']}/reject",
+            json={"note": "   "},
+            headers=headers(curator_csrf),
         )
+        assert blank_note.status_code == 422, blank_note.text
+        assert blank_note.json()["code"] == "invalid_request"
+        with engine.connect() as conn:
+            assert (
+                conn.execute(
+                    text("SELECT status FROM library_items WHERE id = :id"),
+                    {"id": item["id"]},
+                ).scalar_one()
+                == "in_review"
+            )
         rejected = curator.post(
             f"{path}/{item['id']}/reject",
             json={"note": "Falta el texto alternativo"},
