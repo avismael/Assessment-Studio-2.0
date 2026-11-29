@@ -628,11 +628,13 @@ def record_events(
                 text("""
                     UPDATE incidents
                     SET occurrences = occurrences + :count,
+                        first_occurred_at = LEAST(first_occurred_at, :first),
                         last_occurred_at = GREATEST(last_occurred_at, :last)
                     WHERE tenant_id = :tenant AND id = :incident
                 """),
                 {
                     "count": len(timestamps),
+                    "first": first,
                     "last": last,
                     "tenant": tenant_id,
                     "incident": existing[0],
@@ -844,6 +846,47 @@ def attempt_notification(
     )
 
 
+def _replacement_candidates(
+    conn: Connection,
+    tenant_id: UUID,
+    item_type: str,
+    current_version_id: UUID,
+) -> list[dict[str, Any]]:
+    rows = conn.execute(
+        text("""
+            SELECT version.id, version.question_id, version.version,
+                   version.stem, version.type, version.points
+            FROM (
+                SELECT DISTINCT ON (question_id)
+                       id, question_id, version, stem, type, points
+                FROM question_versions
+                WHERE tenant_id = :tenant AND type = :type
+                ORDER BY question_id, version DESC
+            ) AS version
+            WHERE version.id <> :current
+            ORDER BY version.question_id, version.version
+            LIMIT :limit
+        """),
+        {
+            "tenant": tenant_id,
+            "type": item_type,
+            "current": current_version_id,
+            "limit": domain.REPLACEMENT_CANDIDATE_LIMIT,
+        },
+    )
+    return [
+        {
+            "question_version_id": str(row.id),
+            "question_id": str(row.question_id),
+            "version": row.version,
+            "stem": row.stem[: domain.REPLACEMENT_STEM_LIMIT],
+            "type": row.type,
+            "points": f"{row.points:.2f}",
+        }
+        for row in rows
+    ]
+
+
 def timeline(
     conn: Connection, tenant_id: UUID, attempt_id: UUID
 ) -> TimelineData | None:
@@ -915,7 +958,8 @@ def timeline(
     )
     unanswered_rows = conn.execute(
         text("""
-            SELECT item.id, item.position, version.type, version.stem
+            SELECT item.id, item.position, item.question_version_id,
+                   version.type, version.stem
             FROM attempt_items AS item
             JOIN question_versions AS version
               ON version.tenant_id = item.tenant_id
@@ -936,7 +980,11 @@ def timeline(
             "item_id": str(row.id),
             "position": row.position,
             "type": row.type,
-            "stem": row.stem[:200],
+            "stem": row.stem[: domain.REPLACEMENT_STEM_LIMIT],
+            "question_version_id": str(row.question_version_id),
+            "replacement_candidates": _replacement_candidates(
+                conn, tenant_id, row.type, row.question_version_id
+            ),
         }
         for row in unanswered_rows
     ]
@@ -1088,6 +1136,8 @@ def _run_command(
         ).one()
         return {"paused_at": _iso(row.paused_at)}, None
     if kind == "resume":
+        if scope.status != "active":
+            raise InvalidCommandState("attempt_not_active", "Attempt is not active")
         if scope.paused_at is None:
             raise InvalidCommandState("invalid_command_state", "Attempt is not paused")
         elapsed = max(0, int((current - scope.paused_at).total_seconds()))

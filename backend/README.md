@@ -489,7 +489,7 @@ La respuesta es `{accepted, duplicates, incidents}`. La deduplicación es por `(
 
 `GET /api/v1/student/attempts/{attempt_id}/support` es una ruta aditiva que devuelve `{attempt_id, status, paused, paused_at, extra_attempts, deadline_at, messages}` con hasta 20 mensajes, del más antiguo al más reciente. Cada mensaje expone `id`, `body`, `created_at` y `acknowledged_at`; nunca incluye respuestas, claves, notas ni NIE. `POST /api/v1/student/attempts/{attempt_id}/messages/{message_id}/ack` acusa recibo con `Origin` y CSRF y devuelve `{message_id, acknowledged_at}`; un mensaje de otro intento devuelve `404`.
 
-Una pausa congela solo el autoguardado: `PUT .../answers/...` responde `409 attempt_paused` y conserva las respuestas ya guardadas. La entrega sigue permitida mientras el intento está pausado y no se pierde ninguna respuesta.
+Una pausa congela solo el autoguardado: `PUT .../answers/...` responde `409 attempt_paused` y conserva las respuestas ya guardadas. La entrega sigue permitida mientras el intento está pausado y no se pierde ninguna respuesta: al entregar se limpia `paused_at` y el tiempo pausado transcurrido se acumula en `paused_seconds`, de modo que el estado guardado, el panel y la línea de tiempo informan `paused=false`.
 
 ### Panel en vivo y línea de tiempo
 
@@ -502,7 +502,7 @@ Una pausa congela solo el autoguardado: `PUT .../answers/...` responde `409 atte
 
 El panel devuelve la asignación y el último intento de cada inscrito con `connection`, `last_seen_at`, `paused`, `deadline_at`, respuestas contestadas/total, incidencias abiertas y mensajes sin acusar. `connection` es `offline` si el último contacto supera 5 minutos, `stale` si supera 90 segundos en un intento activo, y `connected` en otro caso. Incluye `student.external_id` como identificador institucional; no agrega un campo `nie` ni expone PIN, respuestas, claves ni notas.
 
-La línea de tiempo devuelve el intento con `unanswered_items` (ítems sin respuesta, con `item_id`, `position`, `type` y `stem` truncado a 200 caracteres, ordenados por posición), los últimos 200 eventos saneados (`type`, `occurred_at`, `received_at`, `payload`), incidencias, mensajes y comandos con `motive` y `actor_user_id`. Las colecciones están ordenadas por tiempo ascendente.
+La línea de tiempo devuelve el intento con `unanswered_items` (ítems sin respuesta, ordenados por posición). Cada ítem expone `item_id`, `position`, `type`, `stem` truncado a 200 caracteres, su `question_version_id` vigente y hasta 20 `replacement_candidates`. Cada candidato es `{question_version_id, question_id, version, stem, type, points}` del mismo tenant y del mismo `type` que el ítem, usando solo la última versión de cada pregunta, excluyendo la versión vigente del ítem, ordenado por `question_id` y `version`, con `stem` truncado a 200 caracteres y `points` con dos decimales; nunca incluye `answer_key`, `body` ni material de clave. La línea también incluye los últimos 200 eventos saneados (`type`, `occurred_at`, `received_at`, `payload`), incidencias, mensajes y comandos con `motive` y `actor_user_id`. Las colecciones están ordenadas por tiempo ascendente.
 
 ### Comandos
 
@@ -511,7 +511,7 @@ Cada comando exige `Idempotency-Key` de 8 a 128 caracteres, motivo de 1 a 500 y 
 | Comando | Efecto |
 |---|---|
 | `pause` | Solo en intento activo y no pausado; fija `paused_at`. |
-| `resume` | Solo si está pausado; suma el tiempo transcurrido a `paused_seconds` y al plazo, y limpia `paused_at`. |
+| `resume` | Solo en intento activo y pausado; si el intento no está activo devuelve `409 attempt_not_active`; si no está pausado, `409 invalid_command_state`. Suma el tiempo transcurrido a `paused_seconds` y al plazo, y limpia `paused_at`. |
 | `message` | `{body}` de 1–500; crea el mensaje y devuelve `{message_id}`. |
 | `extend` | `{seconds}` de 60–3600; solo en intento activo; desplaza el plazo. |
 | `new_attempt` | Incrementa `extra_attempts`; el límite de inicio considera la suma de intentos extra del estudiante. |

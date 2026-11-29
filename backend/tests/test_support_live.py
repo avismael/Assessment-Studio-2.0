@@ -1,4 +1,5 @@
 import json
+import re
 from contextlib import ExitStack
 from datetime import datetime, timedelta, timezone
 
@@ -15,10 +16,12 @@ from test_support_events import (
     generate_pins,
     login,
     make_exam,
+    make_question,
     post_events,
     submit,
     support_environment,
     support_state,
+    write_headers,
 )
 
 
@@ -342,7 +345,14 @@ def test_timeline_order_and_redaction(scenario) -> None:
             attempt["items"][1]["item_id"]
         ]
         for item in unanswered:
-            assert set(item) == {"item_id", "position", "type", "stem"}
+            assert set(item) == {
+                "item_id",
+                "position",
+                "type",
+                "stem",
+                "question_version_id",
+                "replacement_candidates",
+            }
             assert item["position"] == 1
             assert len(item["stem"]) <= 200
             assert "answer_key" not in item
@@ -533,3 +543,279 @@ def test_paused_attempt_shows_in_live_and_support(scenario) -> None:
             submit(student, student_csrf, attempt_id, "submit-key-0009").status_code
             == 200
         )
+
+
+def _append_true_false_version(
+    client: TestClient,
+    csrf: str,
+    tenant_id,
+    subject_id,
+    question_id,
+    stem: str,
+    *,
+    points: str = "2.50",
+):
+    response = client.post(
+        f"/api/v1/tenants/{tenant_id}/questions/{question_id}/versions",
+        json={
+            "subject_id": str(subject_id),
+            "type": "true_false",
+            "stem": stem,
+            "points": points,
+            "bloom": "apply",
+            "difficulty": 3,
+            "tags": ["synthetic"],
+            "body": {},
+            "answer_key": {"correct": True},
+        },
+        headers=write_headers(csrf),
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+CANDIDATE_FIELDS = {
+    "question_version_id",
+    "question_id",
+    "version",
+    "stem",
+    "type",
+    "points",
+}
+
+
+def test_timeline_replacement_candidates_are_typed_bounded_and_safe(
+    scenario,
+) -> None:
+    app, ids, emails, engine = scenario
+    with ExitStack() as stack:
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        assignment = make_exam(teacher, csrf, ids, engine, questions=2)
+        pins = generate_pins(teacher, csrf, ids["north"], assignment["id"])
+        student = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        _, attempt = begin(student, "north", assignment, "00123", pins)
+        attempt_id = attempt["attempt_id"]
+
+        long_stem = "Candidata extensa " + "x" * 240
+        candidate = make_question(
+            teacher, csrf, ids["north"], ids["math"], long_stem, points="3.00"
+        )
+        evolving = make_question(
+            teacher, csrf, ids["north"], ids["math"], "Versión sintética uno"
+        )
+        latest = _append_true_false_version(
+            teacher,
+            csrf,
+            ids["north"],
+            ids["math"],
+            evolving["id"],
+            "Versión sintética dos",
+        )
+        make_question(
+            teacher,
+            csrf,
+            ids["north"],
+            ids["math"],
+            "Respuesta corta sintética",
+            qtype="short_answer",
+            answer_key={"accepted": ["synthetic"], "case_sensitive": True},
+        )
+        south = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        south_csrf = login(south, emails["south_teacher"], ids["south"])
+        south_question = make_question(
+            south, south_csrf, ids["south"], ids["math_south"], "Sur verdadero falso"
+        )
+
+        response = timeline(teacher, ids["north"], attempt_id)
+        assert response.status_code == 200, response.text
+        unanswered = response.json()["attempt"]["unanswered_items"]
+        assert len(unanswered) == 2
+        by_position = {item["position"]: item for item in unanswered}
+        all_versions: set[str] = set()
+        for item in unanswered:
+            assert set(item) == {
+                "item_id",
+                "position",
+                "type",
+                "stem",
+                "question_version_id",
+                "replacement_candidates",
+            }
+            candidates = item["replacement_candidates"]
+            assert len(candidates) == 3
+            for entry in candidates:
+                assert set(entry) == CANDIDATE_FIELDS
+                assert entry["type"] == item["type"] == "true_false"
+                assert len(entry["stem"]) <= 200
+                assert re.fullmatch(r"\d+\.\d{2}", entry["points"])
+                all_versions.add(entry["question_version_id"])
+            order = [(entry["question_id"], entry["version"]) for entry in candidates]
+            assert order == sorted(order)
+
+        assert candidate["version_id"] in all_versions
+        assert latest["version_id"] in all_versions
+        assert evolving["version_id"] not in all_versions
+        assert south_question["version_id"] not in all_versions
+
+        chosen = next(
+            entry
+            for entry in by_position[0]["replacement_candidates"]
+            if entry["question_version_id"] == candidate["version_id"]
+        )
+        assert chosen["points"] == "3.00"
+        assert chosen["stem"] == long_stem[:200]
+        assert len(chosen["stem"]) == 200
+        upgraded = next(
+            entry
+            for entry in by_position[0]["replacement_candidates"]
+            if entry["question_id"] == evolving["id"]
+        )
+        assert upgraded["question_version_id"] == latest["version_id"]
+        assert upgraded["version"] == 2
+
+        first = by_position[0]
+        second = by_position[1]
+        first_ids = {
+            entry["question_version_id"] for entry in first["replacement_candidates"]
+        }
+        second_ids = {
+            entry["question_version_id"] for entry in second["replacement_candidates"]
+        }
+        assert first["question_version_id"] not in first_ids
+        assert second["question_version_id"] not in second_ids
+        assert first_ids - second_ids == {second["question_version_id"]}
+        assert second_ids - first_ids == {first["question_version_id"]}
+
+        encoded = json.dumps(unanswered)
+        for secret in ("answer_key", "correct", "accepted", "body"):
+            assert secret not in encoded
+
+        for index in range(25):
+            make_question(
+                teacher,
+                csrf,
+                ids["north"],
+                ids["math"],
+                f"Candidata masiva {index:02d}",
+            )
+        capped = timeline(teacher, ids["north"], attempt_id).json()["attempt"][
+            "unanswered_items"
+        ]
+        for item in capped:
+            candidates = item["replacement_candidates"]
+            assert len(candidates) == 20
+            assert len({entry["question_version_id"] for entry in candidates}) == 20
+            order = [(entry["question_id"], entry["version"]) for entry in candidates]
+            assert order == sorted(order)
+
+
+def test_paused_submit_clears_pause_state(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with ExitStack() as stack:
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        assignment = make_exam(teacher, csrf, ids, engine)
+        pins = generate_pins(teacher, csrf, ids["north"], assignment["id"])
+        student = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        student_csrf, attempt = begin(student, "north", assignment, "00123", pins)
+        attempt_id = attempt["attempt_id"]
+        assert (
+            answer(
+                student,
+                student_csrf,
+                attempt_id,
+                attempt["items"][0]["item_id"],
+                {"response": {"value": True}},
+            ).status_code
+            == 200
+        )
+        assert (
+            command(
+                teacher, csrf, ids["north"], attempt_id, "pause-submit-0001", "pause"
+            ).status_code
+            == 200
+        )
+        with engine.begin() as conn:
+            conn.execute(
+                text(
+                    "UPDATE attempts SET paused_at = now() - interval '30 seconds' "
+                    "WHERE id = :attempt"
+                ),
+                {"attempt": attempt_id},
+            )
+
+        receipt = submit(student, student_csrf, attempt_id, "submit-key-0101")
+        assert receipt.status_code == 200, receipt.text
+        assert receipt.json()["status"] == "submitted"
+
+        support = support_state(student, attempt_id).json()
+        assert support["status"] == "submitted"
+        assert support["paused"] is False
+        assert support["paused_at"] is None
+
+        row = attempt_by_external(
+            live(teacher, ids["north"], assignment["id"]).json(), "00123"
+        )
+        assert row["paused"] is False
+        assert row["paused_at"] is None
+
+        history = timeline(teacher, ids["north"], attempt_id).json()["attempt"]
+        assert history["paused"] is False
+        assert history["paused_at"] is None
+
+        with engine.connect() as conn:
+            stored = conn.execute(
+                text(
+                    "SELECT status, paused_at, paused_seconds FROM attempts "
+                    "WHERE id = :attempt"
+                ),
+                {"attempt": attempt_id},
+            ).one()
+        assert stored.status == "submitted"
+        assert stored.paused_at is None
+        assert stored.paused_seconds >= 30
+
+
+def test_incident_first_occurred_at_tracks_earliest_event(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with ExitStack() as stack:
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        assignment = make_exam(teacher, csrf, ids, engine)
+        pins = generate_pins(teacher, csrf, ids["north"], assignment["id"])
+        student = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        student_csrf, attempt = begin(student, "north", assignment, "00123", pins)
+        attempt_id = attempt["attempt_id"]
+        base = datetime.now(timezone.utc)
+        later = base + timedelta(seconds=30)
+        earlier = base
+
+        assert (
+            post_events(
+                student,
+                student_csrf,
+                attempt_id,
+                [event("visibility_hidden", later)],
+            ).status_code
+            == 200
+        )
+        assert (
+            post_events(
+                student,
+                student_csrf,
+                attempt_id,
+                [event("visibility_hidden", earlier)],
+            ).status_code
+            == 200
+        )
+
+        incidents = timeline(teacher, ids["north"], attempt_id).json()["incidents"]
+        incident = next(item for item in incidents if item["kind"] == "focus_lost")
+        assert incident["occurrences"] == 2
+        assert datetime.fromisoformat(incident["first_occurred_at"]) == earlier
+        assert datetime.fromisoformat(incident["last_occurred_at"]) == later
+
+        snapshot = live(teacher, ids["north"], assignment["id"]).json()
+        open_incident = attempt_by_external(snapshot, "00123")["open_incidents"][0]
+        assert open_incident["last_occurred_at"] == incident["last_occurred_at"]

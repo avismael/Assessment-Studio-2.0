@@ -696,6 +696,11 @@ def submit_attempt(
     if attempt.status in ("submitted", "graded"):
         raise SubmitConflict
     now = conn.scalar(text("SELECT now()"))
+    paused_elapsed = (
+        max(0, int((now - attempt.paused_at).total_seconds()))
+        if attempt.paused_at is not None
+        else 0
+    )
     effective = (
         attempt.deadline_at + (now - attempt.paused_at)
         if attempt.paused_at is not None
@@ -715,11 +720,17 @@ def submit_attempt(
     submitted_at = conn.scalar(
         text("""
             UPDATE attempts
-            SET status = 'submitted', submitted_at = now(), last_seen_at = now()
+            SET status = 'submitted', submitted_at = now(), last_seen_at = now(),
+                paused_seconds = paused_seconds + :elapsed,
+                paused_at = NULL
             WHERE tenant_id = :tenant AND id = :attempt
             RETURNING submitted_at
         """),
-        {"tenant": tenant_id, "attempt": attempt_id},
+        {
+            "elapsed": paused_elapsed,
+            "tenant": tenant_id,
+            "attempt": attempt_id,
+        },
     )
     receipt = receipt_payload(
         attempt.id,

@@ -782,3 +782,65 @@ def test_event_emission_does_not_create_commands(scenario) -> None:
         assert counts(
             engine, ("attempt_commands", "attempt_messages", "audit_events")
         ) == (0, 0, 0)
+
+
+def test_submit_while_paused_succeeds_and_preserves_answers(scenario) -> None:
+    app, ids, emails, engine = scenario
+    with ExitStack() as stack:
+        teacher = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        csrf = login(teacher, emails["teacher"], ids["north"])
+        assignment = make_exam(teacher, csrf, ids, engine, questions=2)
+        pins = generate_pins(teacher, csrf, ids["north"], assignment["id"])
+        student = stack.enter_context(TestClient(app, base_url=ORIGIN))
+        student_csrf, attempt = begin(student, "north", assignment, "00123", pins)
+        attempt_id = attempt["attempt_id"]
+        saved_item = attempt["items"][0]["item_id"]
+        blocked_item = attempt["items"][1]["item_id"]
+
+        saved = answer(
+            student,
+            student_csrf,
+            attempt_id,
+            saved_item,
+            {"response": {"value": True}},
+        )
+        assert saved.status_code == 200, saved.text
+        assert (
+            command(
+                teacher, csrf, ids["north"], attempt_id, "submit-pause-0001", "pause"
+            ).status_code
+            == 200
+        )
+        blocked = answer(
+            student,
+            student_csrf,
+            attempt_id,
+            blocked_item,
+            {"response": {"value": False}},
+        )
+        assert blocked.status_code == 409
+        assert blocked.json()["code"] == "attempt_paused"
+
+        receipt = submit(student, student_csrf, attempt_id, "submit-key-0201")
+        assert receipt.status_code == 200, receipt.text
+        assert receipt.json()["status"] == "submitted"
+        assert support_state(student, attempt_id).json()["paused"] is False
+
+        state = student.get(f"/api/v1/student/attempts/{attempt_id}")
+        assert state.status_code == 200, state.text
+        body = state.json()
+        assert body["status"] == "submitted"
+        assert body["answers"] == [
+            {
+                "item_id": saved_item,
+                "response": {"value": True},
+                "revision": saved.json()["revision"],
+                "server_received_at": saved.json()["server_received_at"],
+            }
+        ]
+
+        resume = command(
+            teacher, csrf, ids["north"], attempt_id, "submit-resume-0001", "resume"
+        )
+        assert resume.status_code == 409
+        assert resume.json()["code"] == "attempt_not_active"
