@@ -100,15 +100,15 @@ con `invalid_session` limpia la sesión y regresa al login.
 
 ## Información, navegación y guía
 
-La información pública es una sola página de inicio en `/`. Explica qué es la plataforma, para
-quién es (instituciones, docentes y estudiantes), los tres momentos —preparar, aplicar y
-revisar—, los seis espacios de trabajo, los compromisos de privacidad y un único punto de
-entrada al panel. La navegación pública es `Inicio` y `Panel`; el cambio de tema y el enlace
-«Ir al contenido» se mantienen.
+La página pública `/` muestra cómo preparar, aplicar y revisar una evaluación mediante un
+recorrido interactivo con datos de ejemplo. El recorrido es ilustrativo: no consulta la API ni
+requiere iniciar sesión. La página describe los seis espacios de trabajo y los compromisos de
+privacidad. «Ingresar al panel» abre el acceso del personal y «Portal estudiantil» abre el
+formulario de evaluación. La guía se mantiene dentro del área de personal.
 
 | Ruta | Contenido |
 |---|---|
-| `/` | Inicio: propósito, momentos, espacios, privacidad y acceso al panel |
+| `/` | Inicio: recorrido interactivo, espacios, privacidad y accesos por rol |
 | `/app` | Panel: inicio de sesión o resumen con las secciones F1 y los seis espacios |
 | `/app/guia` | Guía de uso dentro de la sesión: primeros pasos, mapa de espacios, secciones y reglas |
 | `/app/f2`–`/app/f7` | Evaluaciones, Soporte en vivo, Asistente de IA, Papel y QR, Libro y analítica, Classroom |
