@@ -21,7 +21,7 @@ test("navigation works by keyboard, direct URL and browser Back", async ({ page 
   await expect(page.getByRole("heading", { name: "Iniciar sesión" })).toBeVisible();
   await page.goBack();
   await expect(
-    page.getByRole("heading", { level: 1, name: /Preparar, aplicar y revisar/i }),
+    page.getByRole("heading", { level: 1, name: "Del banco de preguntas al libro de notas." }),
   ).toBeVisible();
 });
 

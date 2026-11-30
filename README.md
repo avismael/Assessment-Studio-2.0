@@ -1,5 +1,9 @@
 # Assessment Studio 2.0
 
+**Inicio del producto:** en Compose, abrí [http://localhost:8080/](http://localhost:8080/) para
+explorar cómo se prepara, aplica y revisa una evaluación. Desde ahí podés entrar al panel de
+personal o al portal estudiantil.
+
 Plataforma independiente de evaluación educativa, diseñada para varias instituciones. No es un producto oficial del MINED ni una copia de su código. F0 incluye una demostración de navegación, temas y salud. La vista previa F1 añade sesiones de personal, instituciones aisladas, grupos, nómina CSV, adecuaciones y un catálogo curricular versionado, siempre con datos sintéticos.
 
 F1 está completada y mergeada localmente en `main`: demo, invitaciones y Compose verificados, con CI hospedada verde. `main` remoto sigue en F0; no se publicó en este cierre. La demo no es producción y no autoriza datos reales.

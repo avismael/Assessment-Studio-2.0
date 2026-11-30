@@ -1,5 +1,6 @@
 # Changelog
 ## Sin publicar
+- Inicio público rediseñado con un recorrido interactivo de evaluación, vista responsiva en ambos temas y accesos diferenciados para personal y estudiantes.
 - F0: demostración React/TypeScript con navegación y temas daisyUI claro/oscuro; FastAPI con `GET /health`.
 - Lockfiles npm y uv, smoke de API y navegador, CI sin despliegue y ADR del alcance, versiones y decisiones pendientes.
 - F0 superó los checks de frontend y backend en GitHub Actions y quedó lista para la integración local a `main`.
